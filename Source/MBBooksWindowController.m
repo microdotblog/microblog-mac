@@ -23,6 +23,8 @@
 #import "NSColor+Extras.h"
 #import "NSError+Extras.h"
 
+static NSString* const kShowBookDetailsPrefKey = @"ShowBookDetails";
+
 @interface MBBooksWindowController ()
 
 @property (assign, nonatomic) BOOL loadingReadingNotebook;
@@ -66,6 +68,16 @@
 	
 	[self fetchBooks];
 	[self fetchBookshelves];
+}
+
+- (void) showWindow:(id)sender
+{
+	if (!self.window.isVisible) {
+		self.showsBookshelfDetails = [[NSUserDefaults standardUserDefaults] boolForKey:kShowBookDetailsPrefKey];
+		[self selectFirstShelfBookIfNeeded];
+		[self updateBookDetailsLayoutAnimated:NO];
+	}
+	[super showWindow:sender];
 }
 
 - (void) setupTitle
@@ -169,6 +181,20 @@
 {
 	NSInteger row = self.tableView.selectedRow;
 	return (row >= 0 && row < self.currentBooks.count) ? self.currentBooks[row] : nil;
+}
+
+- (void) selectFirstShelfBookIfNeeded
+{
+	if (self.showsBookshelfDetails && ![self isSearch] && self.tableView.selectedRow < 0 && self.currentBooks.count > 0) {
+		[self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+	}
+}
+
+- (void) setBookshelfDetailsVisible:(BOOL)visible
+{
+	self.showsBookshelfDetails = visible;
+	[[NSUserDefaults standardUserDefaults] setBool:visible forKey:kShowBookDetailsPrefKey];
+	[self updateBookDetailsLayoutAnimated:YES];
 }
 
 - (void) updateBookDetails
@@ -286,6 +312,7 @@
 				if (![self isSearch]) {
 					self.currentBooks = new_books;
 					[self.tableView reloadData];
+					[self selectFirstShelfBookIfNeeded];
 					[self setupBooksCount];
 					[self updateBookDetails];
 				}
@@ -523,7 +550,6 @@
 {
 	// Invalidate pending searches even when clearing or shortening the query.
 	self.searchRequestID++;
-	self.showsBookshelfDetails = NO;
 	NSString* s = [sender stringValue];
 	[self.tableView deselectAll:nil];
 	if (s.length == 0) {
@@ -533,6 +559,7 @@
 		self.currentBooks = @[];
 	}
 	[self.tableView reloadData];
+	[self selectFirstShelfBookIfNeeded];
 	[self setupBooksCount];
 	[self updateBookDetailsLayoutAnimated:NO];
 	if (s.length >= 3) {
@@ -674,19 +701,17 @@
 		[self openInBrowser:sender];
 	}
 	else if ([self selectedBook] && (!double_clicked || self.tableView.clickedRow >= 0)) {
-		self.showsBookshelfDetails = double_clicked ? !self.showsBookshelfDetails : YES;
-		[self updateBookDetailsLayoutAnimated:YES];
+		[self setBookshelfDetailsVisible:double_clicked ? !self.showsBookshelfDetails : YES];
 	}
 }
 
 - (void) cancelOperation:(id)sender
 {
-	if (self.showsBookshelfDetails) {
-		self.showsBookshelfDetails = NO;
-		[self updateBookDetailsLayoutAnimated:YES];
+	if (![self isSearch] && self.showsBookshelfDetails) {
+		[self setBookshelfDetailsVisible:NO];
 	}
 	else {
-		[super cancelOperation:sender];
+		[self.nextResponder tryToPerform:_cmd with:sender];
 	}
 }
 
