@@ -9,7 +9,25 @@
 #import "MBBook.h"
 #import <CommonCrypto/CommonDigest.h>
 
+static BOOL MBBookFieldsMatch(id value, id otherValue)
+{
+	return value == otherValue || [value isEqual:otherValue];
+}
+
 @implementation MBBook
+
+- (BOOL) hasSameDetailsAsBook:(MBBook *)book
+{
+	return MBBookFieldsMatch(self.bookID, book.bookID)
+		&& MBBookFieldsMatch(self.isbn, book.isbn)
+		&& MBBookFieldsMatch(self.title, book.title)
+		&& MBBookFieldsMatch(self.authors, book.authors)
+		&& MBBookFieldsMatch(self.coverURL, book.coverURL)
+		&& MBBookFieldsMatch(self.bookDescription, book.bookDescription)
+		&& self.pageCount == book.pageCount
+		&& MBBookFieldsMatch(self.backgroundURL, book.backgroundURL)
+		&& MBBookFieldsMatch(self.backgroundColor, book.backgroundColor);
+}
 
 - (NSString *) microblogURL;
 {

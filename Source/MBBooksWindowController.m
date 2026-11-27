@@ -287,7 +287,7 @@ static NSString* const kShowBookDetailsPrefKey = @"ShowBookDetails";
 	
 	RFClient* client = [[RFClient alloc] initWithPath:[NSString stringWithFormat:@"/books/bookshelves/%@", self.bookshelf.bookshelfID]];
 	[client getWithQueryArguments:args completion:^(UUHttpResponse* response) {
-		if (![response.parsedResponse isKindOfClass:[NSDictionary class]]) {
+		if (response.httpError || ![response.parsedResponse isKindOfClass:[NSDictionary class]] || ![response.parsedResponse[@"items"] isKindOfClass:[NSArray class]]) {
 			RFDispatchMainAsync (^{
 				if (request_id == self.bookshelfRequestID && ![self isSearch]) {
 					[self.progressSpinner stopAnimation:nil];
@@ -307,22 +307,72 @@ static NSString* const kShowBookDetailsPrefKey = @"ShowBookDetails";
 			if (request_id != self.bookshelfRequestID) {
 				return;
 			}
-			if (![RFBookshelf isSameBooks:self.allBooks asBooks:new_books]) {
-				self.allBooks = new_books;
-				if (![self isSearch]) {
-					self.currentBooks = new_books;
-					[self.tableView reloadData];
-					[self selectFirstShelfBookIfNeeded];
-					[self setupBooksCount];
-					[self updateBookDetails];
-				}
-			}
-
+			[self applyBookshelfBooks:new_books];
 			if (![self isSearch]) {
 				[self.progressSpinner stopAnimation:nil];
 			}
 		});
 	}];
+}
+
+- (void) applyBookshelfBooks:(NSArray *)newBooks
+{
+	BOOL searching = [self isSearch];
+	MBBook* selected_book = searching ? nil : [self selectedBook];
+	id selected_key = selected_book.bookID ?: selected_book.isbn;
+	NSMutableDictionary* previous_books = [NSMutableDictionary dictionary];
+	for (MBBook* book in self.allBooks) {
+		id key = book.bookID ?: book.isbn;
+		if (key) {
+			previous_books[key] = book;
+		}
+	}
+
+	NSMutableArray* refreshed_books = [NSMutableArray arrayWithCapacity:newBooks.count];
+	NSUInteger selected_row = NSNotFound;
+	for (MBBook* book in newBooks) {
+		MBBook* refreshed_book = book;
+		id key = book.bookID ?: book.isbn;
+		MBBook* previous_book = key ? previous_books[key] : nil;
+		if (previous_book && [previous_book hasSameDetailsAsBook:book]) {
+			refreshed_book = previous_book;
+		}
+		else if (previous_book) {
+			[self.coversQueue removeObject:previous_book];
+			if (previous_book.coverURL == book.coverURL || [previous_book.coverURL isEqual:book.coverURL]) {
+				book.coverImage = previous_book.coverImage;
+			}
+			else if ([previous_book.isbn isEqual:book.isbn]) {
+				// The disk cache uses the ISBN, so a changed URL needs a new cover.
+				NSString* path = [book pathForCachedCover];
+				if (path) {
+					[[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+				}
+			}
+		}
+		if ([selected_key isEqual:key]) {
+			selected_row = refreshed_books.count;
+		}
+		[refreshed_books addObject:refreshed_book];
+	}
+
+	if ([self.allBooks isEqualToArray:refreshed_books]) {
+		return;
+	}
+	self.allBooks = refreshed_books;
+	if (!searching) {
+		self.currentBooks = refreshed_books;
+		[self.tableView reloadData];
+		if (selected_row != NSNotFound) {
+			[self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:selected_row] byExtendingSelection:NO];
+		}
+		else if (selected_book) {
+			[self.tableView deselectAll:nil];
+		}
+		[self selectFirstShelfBookIfNeeded];
+		[self setupBooksCount];
+		[self updateBookDetails];
+	}
 }
 
 - (void) fetchBooksForSearch:(NSString *)search
@@ -518,7 +568,8 @@ static NSString* const kShowBookDetailsPrefKey = @"ShowBookDetails";
 			
 			[UUHttpSession get:url queryArguments:nil completionHandler:^(UUHttpResponse* response) {
 				RFDispatchMain(^{
-					if ([response.parsedResponse isKindOfClass:[NSImage class]]) {
+					BOOL still_in_use = [self.allBooks containsObject:b] || [self.currentBooks containsObject:b];
+					if (still_in_use && [response.parsedResponse isKindOfClass:[NSImage class]]) {
 						NSImage* img = response.parsedResponse;
 						b.coverImage = img;
 						[b setCachedCover:img];

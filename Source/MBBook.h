@@ -23,6 +23,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (strong) NSString* backgroundURL;
 @property (strong) NSString* backgroundColor;
 
+- (BOOL) hasSameDetailsAsBook:(MBBook *)book;
 - (NSString *) microblogURL;
 - (NSString *) pathForCachedCover;
 - (NSString *) pathForCachedBackground;

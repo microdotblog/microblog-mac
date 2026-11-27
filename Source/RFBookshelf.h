@@ -19,7 +19,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (BOOL) isEqualToBookshelf:(RFBookshelf *)bookshelf;
 - (BOOL) isLibrary;
-+ (BOOL) isSameBooks:(NSArray *)books asBooks:(NSArray *)otherBooks;
 
 @end
 
