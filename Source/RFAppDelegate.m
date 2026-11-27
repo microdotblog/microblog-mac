@@ -20,6 +20,7 @@
 #import "RFDayOneExportController.h"
 #import "RFPhotoZoomController.h"
 #import "MBVideoZoomController.h"
+#import "MBAudioPreviewController.h"
 #import "RFBookmarkController.h"
 #import "RFPostWindowController.h"
 #import "RFPostController.h"
@@ -326,6 +327,7 @@
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(openMicroblogURLNotification:) name:kOpenMicroblogURLNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(openPhotoURLNotification:) name:kOpenPhotoURLNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(openVideoURLNotification:) name:kOpenVideoURLNotification object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(openAudioURLNotification:) name:kOpenAudioURLNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(promptNewPostWithPhotoNotification:) name:kNewPostWithPhotoNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(openPostingNotification:) name:kOpenPostingNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(postWindowDidCloseNotification:) name:kPostWindowDidCloseNotification object:nil];
@@ -891,6 +893,14 @@
 {
 	NSURL* url = [notification.userInfo objectForKey:kOpenVideoURLKey];
 	[self showVideoWithURL:url.absoluteString];
+}
+
+- (void) openAudioURLNotification:(NSNotification *)notification
+{
+	NSURL* url = [notification.userInfo objectForKey:kOpenAudioURLKey];
+	MBAudioPreviewController* controller = [[MBAudioPreviewController alloc] initWithURL:url];
+	[self.photoWindows addObject:controller];
+	[controller showWindow:nil];
 }
 
 - (void) promptNewPostWithPhotoNotification:(NSNotification *)notification

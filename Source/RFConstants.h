@@ -84,6 +84,9 @@ static NSInteger const kDefaultBackupsToKeep = 2;
 #define kOpenVideoURLNotification @"RFOpenVideoURL"
 #define kOpenVideoURLKey @"url" // NSURL
 
+#define kOpenAudioURLNotification @"MBOpenAudioURL"
+#define kOpenAudioURLKey @"url" // NSURL
+
 #define kShowConversationNotification @"RFShowConversationNotification"
 #define kShowConversationPostIDKey @"post_id"
 

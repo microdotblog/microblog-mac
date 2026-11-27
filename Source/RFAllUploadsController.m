@@ -1563,22 +1563,28 @@ static NSString* const kUploadWaitingForResponseKey = @"MBUploadWaitingForRespon
 	}
 
 	RFUpload* up = [self.allPosts objectAtIndex:index_path.item];
-	if (up.url.length == 0) {
+	NSURL* url = [NSURL URLWithString:up.url ?: @""];
+	if (url.scheme.length == 0) {
 		return;
 	}
 
 	if ([up isPhoto]) {
 		NSMutableDictionary* info = [NSMutableDictionary dictionary];
-		[info setObject:[NSURL URLWithString:up.url] forKey:kOpenPhotoURLKey];
+		[info setObject:url forKey:kOpenPhotoURLKey];
 		if (up.alt) {
 			[info setObject:up.alt forKey:kOpenPhotoAltKey];
 		}
 		[info setObject:@(YES) forKey:kOpenPhotoAllowCopyKey];
 		[[NSNotificationCenter defaultCenter] postNotificationName:kOpenPhotoURLNotification object:self userInfo:info];
 	}
+	else if ([up isAudio]) {
+		[[NSNotificationCenter defaultCenter] postNotificationName:kOpenAudioURLNotification object:self userInfo:@{
+			kOpenAudioURLKey: url
+		}];
+	}
 	else {
 		NSDictionary* info = @{
-			kOpenVideoURLKey: [NSURL URLWithString:up.url]
+			kOpenVideoURLKey: url
 		};
 		[[NSNotificationCenter defaultCenter] postNotificationName:kOpenVideoURLNotification object:self userInfo:info];
 	}
