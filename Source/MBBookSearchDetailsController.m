@@ -203,6 +203,11 @@
 	style.lineSpacing = 4;
 	NSString* description = [book.bookDescription isKindOfClass:[NSString class]] ? book.bookDescription : @"";
 	description = [description stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	if (book.pageCount > 0) {
+		NSString* count = [NSNumberFormatter localizedStringFromNumber:@(book.pageCount) numberStyle:NSNumberFormatterDecimalStyle];
+		NSString* pages = [NSString stringWithFormat:@"%@ %@", count, book.pageCount == 1 ? @"page" : @"pages"];
+		description = description.length > 0 ? [NSString stringWithFormat:@"%@\n\n%@", description, pages] : pages;
+	}
 	self.descriptionField.attributedStringValue = [[NSAttributedString alloc] initWithString:description attributes:@{
 		NSFontAttributeName: [NSFont systemFontOfSize:13],
 		NSForegroundColorAttributeName: [NSColor labelColor],

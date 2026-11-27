@@ -26,7 +26,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (strong, nonatomic) MBBook* book;
 @property (strong, nonatomic) RFBookshelf* bookshelf;
 
-- (void) setupWithBook:(MBBook *)book inBookshelf:(RFBookshelf *)bookshelf;
+- (void) setupWithBook:(MBBook *)book inBookshelf:(RFBookshelf *)bookshelf searchResult:(BOOL)isSearchResult;
 - (IBAction) addNote:(id)sender;
 
 @end

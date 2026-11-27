@@ -13,6 +13,12 @@
 #import "MBNote.h"
 #import "RFConstants.h"
 
+@interface MBBookCell ()
+
+@property (assign, nonatomic) BOOL searchResult;
+
+@end
+
 @implementation MBBookCell
 
 - (void) awakeFromNib
@@ -24,10 +30,11 @@
 	self.coverImageView.layer.masksToBounds = YES;
 }
 
-- (void) setupWithBook:(MBBook *)book inBookshelf:(RFBookshelf *)bookshelf
+- (void) setupWithBook:(MBBook *)book inBookshelf:(RFBookshelf *)bookshelf searchResult:(BOOL)isSearchResult
 {
 	self.book = book;
 	self.bookshelf = bookshelf;
+	self.searchResult = isSearchResult;
 	
 	self.titleField.stringValue = book.title;
 	
@@ -82,10 +89,10 @@
 - (void) updateButtonVisibility
 {
 	// Search results show the add button in place of the options button.
-	self.addButton.hidden = (self.book.bookID != nil);
-	self.optionsButton.hidden = !self.selected || self.book.bookID == nil;
-	self.addNoteButton.hidden = !self.selected || self.book.bookID == nil || ![MBNote hasSecretKey];
-	self.addNoteWidthConstraint.constant = self.book.bookID ? 79 : 0;
+	self.addButton.hidden = !self.searchResult;
+	self.optionsButton.hidden = !self.selected || self.searchResult;
+	self.addNoteButton.hidden = !self.selected || self.searchResult || ![MBNote hasSecretKey];
+	self.addNoteWidthConstraint.constant = self.searchResult ? 0 : 79;
 }
 
 - (IBAction) addBook:(id)sender

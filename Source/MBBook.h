@@ -19,6 +19,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (strong) NSImage* coverImage;
 @property (strong) NSArray* authors; // NSString
 @property (strong) NSString* bookDescription;
+@property (assign) NSInteger pageCount;
 @property (strong) NSString* backgroundURL;
 @property (strong) NSString* backgroundColor;
 

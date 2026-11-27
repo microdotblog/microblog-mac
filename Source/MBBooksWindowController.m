@@ -26,11 +26,15 @@
 @interface MBBooksWindowController ()
 
 @property (assign, nonatomic) BOOL loadingReadingNotebook;
+@property (assign, nonatomic) NSUInteger bookshelfRequestID;
 @property (assign, nonatomic) NSUInteger searchRequestID;
-@property (strong, nonatomic) MBBookSearchDetailsController* searchDetailsController;
-@property (strong, nonatomic) NSView* searchDivider;
+@property (assign, nonatomic) BOOL showsBookshelfDetails;
+@property (assign, nonatomic) NSUInteger detailsLayoutRequestID;
+@property (strong, nonatomic) MBBookSearchDetailsController* bookDetailsController;
+@property (strong, nonatomic) NSView* detailsDivider;
 @property (strong, nonatomic) IBOutlet NSLayoutConstraint* bookshelfWidthConstraint;
-@property (strong, nonatomic) NSLayoutConstraint* searchWidthConstraint;
+@property (strong, nonatomic) NSLayoutConstraint* detailsWidthConstraint;
+@property (strong, nonatomic) NSLayoutConstraint* detailsTrailingConstraint;
 
 @end
 
@@ -55,7 +59,7 @@
 	
 	[self setupTitle];
 	[self setupTable];
-	[self setupSearchDetails];
+	[self setupBookDetails];
 	[self setupNotifications];
 	[self setupBooksCount];
 	[self setupBrowser];
@@ -84,56 +88,124 @@
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(addNoteNotification:) name:kAddNoteNotification object:nil];
 }
 
-- (void) setupSearchDetails
+- (void) setupBookDetails
 {
 	NSView* container = self.window.contentView;
 	NSScrollView* books_scroll_view = self.tableView.enclosingScrollView;
 
-	self.searchDetailsController = [[MBBookSearchDetailsController alloc] init];
-	self.searchDetailsController.book = nil;
-	NSView* details_view = self.searchDetailsController.view;
+	self.bookDetailsController = [[MBBookSearchDetailsController alloc] init];
+	self.bookDetailsController.book = nil;
+	NSView* details_view = self.bookDetailsController.view;
 	details_view.translatesAutoresizingMaskIntoConstraints = NO;
 	details_view.hidden = YES;
 	[container addSubview:details_view];
-	self.searchDivider = [[MBSeparatorView alloc] initWithFrame:NSZeroRect];
-	self.searchDivider.translatesAutoresizingMaskIntoConstraints = NO;
-	self.searchDivider.hidden = YES;
-	[container addSubview:self.searchDivider];
+	self.detailsDivider = [[MBSeparatorView alloc] initWithFrame:NSZeroRect];
+	self.detailsDivider.translatesAutoresizingMaskIntoConstraints = NO;
+	self.detailsDivider.hidden = YES;
+	[container addSubview:self.detailsDivider];
 
-	// Split only the content below the existing full-width search header.
-	self.searchWidthConstraint = [books_scroll_view.trailingAnchor constraintEqualToAnchor:self.searchDivider.leadingAnchor];
+	// Split only the content below the full-width header.
+	self.detailsWidthConstraint = [books_scroll_view.trailingAnchor constraintEqualToAnchor:self.detailsDivider.leadingAnchor];
+	self.detailsTrailingConstraint = [details_view.trailingAnchor constraintEqualToAnchor:container.trailingAnchor];
 	[NSLayoutConstraint activateConstraints:@[
-		[details_view.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
+		self.detailsTrailingConstraint,
 		[details_view.topAnchor constraintEqualToAnchor:books_scroll_view.topAnchor],
 		[details_view.bottomAnchor constraintEqualToAnchor:container.bottomAnchor],
 		[details_view.widthAnchor constraintEqualToAnchor:container.widthAnchor multiplier:0.35],
-		[self.searchDivider.trailingAnchor constraintEqualToAnchor:details_view.leadingAnchor],
-		[self.searchDivider.topAnchor constraintEqualToAnchor:books_scroll_view.topAnchor],
-		[self.searchDivider.bottomAnchor constraintEqualToAnchor:container.bottomAnchor],
-		[self.searchDivider.widthAnchor constraintEqualToConstant:1]
+		[self.detailsDivider.trailingAnchor constraintEqualToAnchor:details_view.leadingAnchor],
+		[self.detailsDivider.topAnchor constraintEqualToAnchor:books_scroll_view.topAnchor],
+		[self.detailsDivider.bottomAnchor constraintEqualToAnchor:container.bottomAnchor],
+		[self.detailsDivider.widthAnchor constraintEqualToConstant:1]
 	]];
 }
 
-- (void) updateSearchLayout
+- (void) updateBookDetailsLayoutAnimated:(BOOL)animated
 {
-	BOOL searching = [self isSearch];
-	[NSLayoutConstraint deactivateConstraints:@[self.bookshelfWidthConstraint, self.searchWidthConstraint]];
-	(searching ? self.searchWidthConstraint : self.bookshelfWidthConstraint).active = YES;
-	self.searchDetailsController.view.hidden = !searching;
-	self.searchDivider.hidden = !searching;
-	[self updateSearchDetails];
+	BOOL visible = [self isSearch] || self.showsBookshelfDetails;
+	NSView* details_view = self.bookDetailsController.view;
+	if (visible) {
+		[self updateBookDetails];
+	}
+	else if (details_view.hidden) {
+		return;
+	}
+
+	NSUInteger request_id = ++self.detailsLayoutRequestID;
+	BOOL slide = animated && ![NSWorkspace sharedWorkspace].accessibilityDisplayShouldReduceMotion;
+	NSView* container = self.window.contentView;
+	[container layoutSubtreeIfNeeded];
+	CGFloat hidden_offset = NSWidth(details_view.frame) + NSWidth(self.detailsDivider.frame);
+	if (visible && details_view.hidden) {
+		self.detailsTrailingConstraint.constant = slide ? hidden_offset : 0;
+		[self setBookDetailsViewsVisible:YES];
+		[container layoutSubtreeIfNeeded];
+	}
+
+	[NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
+		context.duration = slide ? 0.25 : 0;
+		self.detailsTrailingConstraint.animator.constant = visible ? 0 : hidden_offset;
+	} completionHandler:^{
+		if (slide && !visible && request_id == self.detailsLayoutRequestID) {
+			[self setBookDetailsViewsVisible:NO];
+		}
+	}];
+	if (!slide && !visible) {
+		[self setBookDetailsViewsVisible:NO];
+	}
 }
 
-- (void) updateSearchDetails
+- (void) setBookDetailsViewsVisible:(BOOL)visible
+{
+	[NSLayoutConstraint deactivateConstraints:@[self.bookshelfWidthConstraint, self.detailsWidthConstraint]];
+	(visible ? self.detailsWidthConstraint : self.bookshelfWidthConstraint).active = YES;
+	self.bookDetailsController.view.hidden = !visible;
+	self.detailsDivider.hidden = !visible;
+	if (!visible) {
+		self.bookDetailsController.book = nil;
+	}
+}
+
+- (MBBook *) selectedBook
 {
 	NSInteger row = self.tableView.selectedRow;
-	MBBook* book = nil;
-	if ([self isSearch] && row >= 0 && row < self.currentBooks.count) {
-		book = self.currentBooks[row];
+	return (row >= 0 && row < self.currentBooks.count) ? self.currentBooks[row] : nil;
+}
+
+- (void) updateBookDetails
+{
+	if ([self isSearch] || self.showsBookshelfDetails) {
+		MBBook* book = [self selectedBook];
+		if (self.bookDetailsController.book != book) {
+			self.bookDetailsController.book = book;
+		}
 	}
-	if (self.searchDetailsController.book != book) {
-		self.searchDetailsController.book = book;
+}
+
+- (MBBook *) bookFromFeedItem:(NSDictionary *)item
+{
+	NSMutableArray* author_names = [NSMutableArray array];
+	for (NSDictionary* info in item[@"authors"]) {
+		NSString* name = info[@"name"];
+		if ([name isKindOfClass:[NSString class]] && name.length > 0) {
+			[author_names addObject:name];
+		}
 	}
+
+	NSDictionary* metadata = [item[@"_microblog"] isKindOfClass:[NSDictionary class]] ? item[@"_microblog"] : nil;
+	MBBook* book = [[MBBook alloc] init];
+	book.bookID = item[@"id"];
+	book.title = item[@"title"];
+	book.authors = author_names;
+	book.coverURL = item[@"image"];
+	book.isbn = metadata[@"isbn"];
+	book.backgroundURL = [metadata[@"background_url"] isKindOfClass:[NSString class]] ? metadata[@"background_url"] : nil;
+	book.backgroundColor = [metadata[@"background_color"] isKindOfClass:[NSString class]] ? metadata[@"background_color"] : nil;
+	book.bookDescription = item[@"content_text"];
+	id page_count = metadata[@"page_count"] ?: item[@"page_count"];
+	if ([page_count isKindOfClass:[NSNumber class]]) {
+		book.pageCount = MAX(0, [page_count integerValue]);
+	}
+	return book;
 }
 
 - (void) setupBooksCount
@@ -182,6 +254,7 @@
 
 - (void) fetchBooks
 {
+	NSUInteger request_id = ++self.bookshelfRequestID;
 	[self.progressSpinner startAnimation:nil];
 
 	NSDictionary* args = @{};
@@ -190,7 +263,7 @@
 	[client getWithQueryArguments:args completion:^(UUHttpResponse* response) {
 		if (![response.parsedResponse isKindOfClass:[NSDictionary class]]) {
 			RFDispatchMainAsync (^{
-				if (![self isSearch]) {
+				if (request_id == self.bookshelfRequestID && ![self isSearch]) {
 					[self.progressSpinner stopAnimation:nil];
 				}
 			});
@@ -201,28 +274,20 @@
 
 		NSArray* items = [response.parsedResponse objectForKey:@"items"];
 		for (NSDictionary* item in items) {
-			MBBook* b = [[MBBook alloc] init];
-			b.bookID = [item objectForKey:@"id"];
-			b.title = [item objectForKey:@"title"];
-			b.coverURL = [item objectForKey:@"image"];
-			b.isbn = [[item objectForKey:@"_microblog"] objectForKey:@"isbn"];
-
-			NSMutableArray* author_names = [NSMutableArray array];
-			for (NSDictionary* info in [item objectForKey:@"authors"]) {
-				[author_names addObject:[info objectForKey:@"name"]];
-			}
-			b.authors = author_names;
-
-			[new_books addObject:b];
+			[new_books addObject:[self bookFromFeedItem:item]];
 		}
 
 		RFDispatchMainAsync (^{
+			if (request_id != self.bookshelfRequestID) {
+				return;
+			}
 			if (![RFBookshelf isSameBooks:self.allBooks asBooks:new_books]) {
 				self.allBooks = new_books;
 				if (![self isSearch]) {
 					self.currentBooks = new_books;
 					[self.tableView reloadData];
 					[self setupBooksCount];
+					[self updateBookDetails];
 				}
 			}
 
@@ -259,25 +324,7 @@
 
 		NSArray* items = [response.parsedResponse objectForKey:@"items"];
 		for (NSDictionary* item in items) {
-			NSMutableArray* author_names = [NSMutableArray array];
-			for (NSDictionary* info in [item objectForKey:@"authors"]) {
-				NSString* author_name = [info objectForKey:@"name"];
-				if (author_name) {
-					[author_names addObject:author_name];
-				}
-			}
-
-			MBBook* b = [[MBBook alloc] init];
-			b.title = [item objectForKey:@"title"];
-			b.authors = author_names;
-			b.coverURL = [item objectForKey:@"image"];
-			NSDictionary* metadata = [item[@"_microblog"] isKindOfClass:[NSDictionary class]] ? item[@"_microblog"] : nil;
-			b.isbn = metadata[@"isbn"];
-			b.backgroundURL = [metadata[@"background_url"] isKindOfClass:[NSString class]] ? metadata[@"background_url"] : nil;
-			b.backgroundColor = [metadata[@"background_color"] isKindOfClass:[NSString class]] ? metadata[@"background_color"] : nil;
-			b.bookDescription = [item objectForKey:@"content_text"];
-
-			[new_books addObject:b];
+			[new_books addObject:[self bookFromFeedItem:item]];
 		}
 
 		RFDispatchMainAsync (^{
@@ -291,7 +338,7 @@
 				[self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
 				[self.tableView scrollRowToVisible:0];
 			}
-			[self updateSearchDetails];
+			[self updateBookDetails];
 		});
 	}];
 }
@@ -340,7 +387,8 @@
 	
 	RFClient* client = [[RFClient alloc] initWithPath:@"/books"];
 	[client postWithParams:params completion:^(UUHttpResponse* response) {
-		if (![response.parsedResponse isKindOfClass:[NSDictionary class]]) {
+		NSInteger status = response.httpResponse.statusCode;
+		if (response.httpError || status < 200 || status >= 300 || ![response.parsedResponse isKindOfClass:[NSDictionary class]]) {
 			RFDispatchMainAsync (^{
 				[self.progressSpinner stopAnimation:nil];
 			});
@@ -349,6 +397,7 @@
 
 		RFDispatchMainAsync (^{
 			[self.progressSpinner stopAnimation:nil];
+			self.allBooks = @[];
 			[self.searchField setStringValue:@""];
 			[self search:self.searchField];
 			[self fetchBooks];
@@ -463,8 +512,8 @@
 			cell.coverImageView.image = book.coverImage;
 		}
 	}];
-	if (self.searchDetailsController.book == book) {
-		[self.searchDetailsController updateCover];
+	if (self.bookDetailsController.book == book) {
+		[self.bookDetailsController updateCover];
 	}
 }
 
@@ -474,6 +523,7 @@
 {
 	// Invalidate pending searches even when clearing or shortening the query.
 	self.searchRequestID++;
+	self.showsBookshelfDetails = NO;
 	NSString* s = [sender stringValue];
 	[self.tableView deselectAll:nil];
 	if (s.length == 0) {
@@ -484,7 +534,7 @@
 	}
 	[self.tableView reloadData];
 	[self setupBooksCount];
-	[self updateSearchLayout];
+	[self updateBookDetailsLayoutAnimated:NO];
 	if (s.length >= 3) {
 		[self fetchBooksForSearch:s];
 	}
@@ -619,14 +669,31 @@
 
 - (IBAction) openRow:(id)sender
 {
-	[self openInBrowser:sender];
+	BOOL double_clicked = (sender == self.tableView);
+	if ([self isSearch]) {
+		[self openInBrowser:sender];
+	}
+	else if ([self selectedBook] && (!double_clicked || self.tableView.clickedRow >= 0)) {
+		self.showsBookshelfDetails = double_clicked ? !self.showsBookshelfDetails : YES;
+		[self updateBookDetailsLayoutAnimated:YES];
+	}
+}
+
+- (void) cancelOperation:(id)sender
+{
+	if (self.showsBookshelfDetails) {
+		self.showsBookshelfDetails = NO;
+		[self updateBookDetailsLayoutAnimated:YES];
+	}
+	else {
+		[super cancelOperation:sender];
+	}
 }
 
 - (IBAction) openInBrowser:(id)sender
 {
-	NSInteger row = self.tableView.selectedRow;
-	if (row >= 0) {
-		MBBook* b = [self.currentBooks objectAtIndex:row];
+	MBBook* b = [self selectedBook];
+	if (b) {
 		NSURL* url = [NSURL URLWithString:[b microblogURL]];
 		[[NSWorkspace sharedWorkspace] openURL:url];
 	}
@@ -743,7 +810,7 @@
 
 	if (row < self.currentBooks.count) {
 		MBBook* b = [self.currentBooks objectAtIndex:row];
-		[cell setupWithBook:b inBookshelf:self.bookshelf];
+		[cell setupWithBook:b inBookshelf:self.bookshelf searchResult:[self isSearch]];
 	}
 
 	return cell;
@@ -760,7 +827,7 @@
 
 - (void) tableViewSelectionDidChange:(NSNotification *)notification
 {
-	[self updateSearchDetails];
+	[self updateBookDetails];
 }
 
 @end
