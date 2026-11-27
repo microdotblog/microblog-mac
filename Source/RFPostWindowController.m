@@ -289,22 +289,14 @@
 			}
 			else if (returnCode == 1002) {
 				// don't save
-				[self.previewTimer invalidate];
-				[[NSNotificationCenter defaultCenter] postNotificationName:kPostWindowDidCloseNotification object:self];
 				[self close];
 			}
 		}];
 	
 		return NO;
 	}
-	else {
-		// close because we can't save this as a draft
-		[self.previewTimer invalidate];
-		[[NSNotificationCenter defaultCenter] postNotificationName:kPostWindowDidCloseNotification object:self];
-		[self close];
-		
-		return YES;
-	}
+
+	return YES;
 }
 
 - (void) windowDidBecomeKeyNotification:(NSNotification *)notification
@@ -332,6 +324,8 @@
 	dispatch_async (dispatch_get_main_queue(), ^{
 		[self restoreCopyLinkMenuItemShortcutIfNeeded];
 	});
+
+	[[NSNotificationCenter defaultCenter] postNotificationName:kPostWindowDidCloseNotification object:self];
 }
 
 #pragma mark -
@@ -397,8 +391,6 @@
 	BOOL should_close = self.isSavingAndClosing && !self.window.isDocumentEdited && self.postController.attachedPhotos.count == 0;
 	self.isSavingAndClosing = NO;
 	if (should_close) {
-		[self.previewTimer invalidate];
-		[[NSNotificationCenter defaultCenter] postNotificationName:kPostWindowDidCloseNotification object:self];
 		[self close];
 	}
 }
