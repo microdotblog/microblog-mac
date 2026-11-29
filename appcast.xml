@@ -5,6 +5,28 @@
 		<description>Most recent changes with links to updates.</description>
 		<language>en</language>
 		<item>
+			<title>Version 4.3.4</title>
+			<description><![CDATA[
+				<style>
+					ul {
+						margin-left: 0px; padding-left: 20px;
+					}
+					li {
+						padding: 2px;
+					}
+				</style>
+				<p>Changes in this version:</p>
+				<ul>
+					<li>Added book details to bookshelf windows. Double-click a book to show or hide the details pane.</li>
+					<li>Added book page count to book details for bookshelves or search.</li>
+					<li>Added new player window for uploaded audio files.</li>
+				</ul>
+			]]></description>
+			<pubDate>Sat, 28 Nov 2026 18:20:00 -0500</pubDate>
+			<enclosure url="https://s3.amazonaws.com/micro.blog/mac/Micro.blog_4.3.4.zip" sparkle:shortVersionString="4.3.4" sparkle:version="270" length="18473588" type="application/octet-stream" />
+			<sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+		</item>
+		<item>
 			<title>Version 4.3.3</title>
 			<description><![CDATA[
 				<style>
