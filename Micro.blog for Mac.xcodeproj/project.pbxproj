@@ -19,7 +19,6 @@
 		4B0881C42C505A3100BA513D /* MBGlassController.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B0881C32C505A3100BA513D /* MBGlassController.m */; };
 		4B0E6A062EDD21F000946A13 /* VideoZoom.xib in Resources */ = {isa = PBXBuildFile; fileRef = 4B0E6A042EDD21F000946A13 /* VideoZoom.xib */; };
 		4B0E6A092EDD229C00946A13 /* MBVideoZoomController.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B0E6A082EDD229C00946A13 /* MBVideoZoomController.m */; };
-		4B2A00312FCB000200000001 /* MBAudioPreviewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B2A00302FCB000200000001 /* MBAudioPreviewController.m */; };
 		4B0E6A0B2EDDE35B00946A13 /* Video.html in Resources */ = {isa = PBXBuildFile; fileRef = 4B0E6A0A2EDDE35B00946A13 /* Video.html */; };
 		4B1970702EB54AA500BFFD8E /* MBMoviesController.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B19706F2EB54AA500BFFD8E /* MBMoviesController.m */; };
 		4B1970732EB54B0700BFFD8E /* Movies.xib in Resources */ = {isa = PBXBuildFile; fileRef = 4B1970712EB54B0700BFFD8E /* Movies.xib */; };
@@ -33,6 +32,7 @@
 		4B1F2A262BC2219C00B52EAC /* MBTimelineWindow.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B1F2A252BC2219C00B52EAC /* MBTimelineWindow.m */; };
 		4B1FA567269E0434006E0451 /* Discover.xib in Resources */ = {isa = PBXBuildFile; fileRef = 4B1FA565269E0434006E0451 /* Discover.xib */; };
 		4B1FA56A269E0491006E0451 /* RFDiscoverController.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B1FA569269E0491006E0451 /* RFDiscoverController.m */; };
+		4B2A00312FCB000200000001 /* MBAudioPreviewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B2A00302FCB000200000001 /* MBAudioPreviewController.m */; };
 		4B2A47C222579C58003AF2EC /* SDAVAssetExportSession.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B2A47C022579C58003AF2EC /* SDAVAssetExportSession.m */; };
 		4B2CAAAB1F8FCB7100D9B10E /* PhotoCell.xib in Resources */ = {isa = PBXBuildFile; fileRef = 4B2CAAA91F8FCB7100D9B10E /* PhotoCell.xib */; };
 		4B2CAAAE1F8FCBC800D9B10E /* RFPhotoCell.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B2CAAAD1F8FCBC800D9B10E /* RFPhotoCell.m */; };
@@ -340,8 +340,6 @@
 		4B0E6A052EDD21F000946A13 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Resources/Base.lproj/VideoZoom.xib; sourceTree = "<group>"; };
 		4B0E6A072EDD229C00946A13 /* MBVideoZoomController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MBVideoZoomController.h; path = Source/MBVideoZoomController.h; sourceTree = "<group>"; };
 		4B0E6A082EDD229C00946A13 /* MBVideoZoomController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MBVideoZoomController.m; path = Source/MBVideoZoomController.m; sourceTree = "<group>"; };
-		4B2A002F2FCB000200000001 /* MBAudioPreviewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MBAudioPreviewController.h; path = Source/MBAudioPreviewController.h; sourceTree = "<group>"; };
-		4B2A00302FCB000200000001 /* MBAudioPreviewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MBAudioPreviewController.m; path = Source/MBAudioPreviewController.m; sourceTree = "<group>"; };
 		4B0E6A0A2EDDE35B00946A13 /* Video.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = Video.html; path = Resources/Video.html; sourceTree = "<group>"; };
 		4B19706E2EB54AA500BFFD8E /* MBMoviesController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MBMoviesController.h; path = Source/MBMoviesController.h; sourceTree = "<group>"; };
 		4B19706F2EB54AA500BFFD8E /* MBMoviesController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MBMoviesController.m; path = Source/MBMoviesController.m; sourceTree = "<group>"; };
@@ -363,6 +361,8 @@
 		4B1FA566269E0434006E0451 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Resources/Base.lproj/Discover.xib; sourceTree = "<group>"; };
 		4B1FA568269E0491006E0451 /* RFDiscoverController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = RFDiscoverController.h; path = Source/RFDiscoverController.h; sourceTree = "<group>"; };
 		4B1FA569269E0491006E0451 /* RFDiscoverController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = RFDiscoverController.m; path = Source/RFDiscoverController.m; sourceTree = "<group>"; };
+		4B2A002F2FCB000200000001 /* MBAudioPreviewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MBAudioPreviewController.h; path = Source/MBAudioPreviewController.h; sourceTree = "<group>"; };
+		4B2A00302FCB000200000001 /* MBAudioPreviewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MBAudioPreviewController.m; path = Source/MBAudioPreviewController.m; sourceTree = "<group>"; };
 		4B2A47C022579C58003AF2EC /* SDAVAssetExportSession.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = SDAVAssetExportSession.m; path = Shared/SDAVAssetExport/SDAVAssetExportSession.m; sourceTree = "<group>"; };
 		4B2A47C122579C58003AF2EC /* SDAVAssetExportSession.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = SDAVAssetExportSession.h; path = Shared/SDAVAssetExport/SDAVAssetExportSession.h; sourceTree = "<group>"; };
 		4B2CAAAA1F8FCB7100D9B10E /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Resources/Base.lproj/PhotoCell.xib; sourceTree = "<group>"; };
@@ -2523,7 +2523,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 269;
+				CURRENT_PROJECT_VERSION = 270;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 3F9MDJ6K4E;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -2540,7 +2540,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 4.3.3;
+				MARKETING_VERSION = 4.3.4;
 				OTHER_LDFLAGS = "-ObjC";
 				PRODUCT_BUNDLE_IDENTIFIER = blog.micro.mac;
 				PRODUCT_NAME = Micro.blog;
@@ -2560,7 +2560,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 269;
+				CURRENT_PROJECT_VERSION = 270;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 3F9MDJ6K4E;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -2577,7 +2577,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 4.3.3;
+				MARKETING_VERSION = 4.3.4;
 				OTHER_LDFLAGS = "-ObjC";
 				PRODUCT_BUNDLE_IDENTIFIER = blog.micro.mac;
 				PRODUCT_NAME = Micro.blog;
