@@ -2167,6 +2167,41 @@ static BOOL const kReaderWindowEnabled = NO;
 	}
 }
 
+- (void) webView:(WebView *)webView didCommitLoadForFrame:(WebFrame *)frame
+{
+	if (frame != webView.mainFrame) {
+		return;
+	}
+
+	NSURLResponse* response = frame.dataSource.response;
+	if (![response isKindOfClass:[NSHTTPURLResponse class]]) {
+		return;
+	}
+	NSHTTPURLResponse* http_response = (NSHTTPURLResponse *)response;
+	NSInteger status_code = http_response.statusCode;
+	if (status_code != 500 || ![http_response.URL.host isEqualToString:@"micro.blog"]) {
+		return;
+	}
+
+	if (webView == self.signInWebView) {
+		self.signInWebView = nil;
+	}
+	[self completeInitialHybridLoad];
+
+	[frame loadHTMLString:@"" baseURL:nil];
+	if (webView != [self currentWebView]) {
+		return;
+	}
+
+	NSString* msg = [NSString stringWithFormat:@"If the error continues, try restarting Micro.blog or choosing File → Sign Out. (HTTP code: %ld)", (long)status_code];
+
+	NSAlert* alert = [[NSAlert alloc] init];
+	[alert addButtonWithTitle:@"OK"];
+	[alert setMessageText:@"Error loading Micro.blog timeline"];
+	[alert setInformativeText:msg];
+	[alert beginSheetModalForWindow:self.window completionHandler:nil];
+}
+
 - (void) webView:(WebView *)webView didFinishLoadForFrame:(WebFrame *)frame
 {
 	if (frame != webView.mainFrame) {
@@ -2321,39 +2356,6 @@ static BOOL const kReaderWindowEnabled = NO;
 	}
 	else {
 		[listener use];
-	}
-}
-
-- (void) webView:(WebView *)sender resource:(id)identifier didReceiveResponse:(NSURLResponse *)response fromDataSource:(WebDataSource *)dataSource
-{
-	if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
-		NSHTTPURLResponse* url_response = (NSHTTPURLResponse *)response;
-		NSInteger status_code = [url_response statusCode];
-		if ((status_code == 500) && [[[url_response URL] host] isEqualToString:@"micro.blog"]) {
-			if (sender == self.signInWebView) {
-				self.signInWebView = nil;
-			}
-			[self completeInitialHybridLoad];
-
-			[[sender mainFrame] loadHTMLString:@"" baseURL:nil];
-
-			NSString* msg = [NSString stringWithFormat:@"If the error continues, try restarting Micro.blog or choosing File → Sign Out. (HTTP code: %ld)", (long)status_code];
-
-			NSAlert* alert = [[NSAlert alloc] init];
-			[alert addButtonWithTitle:@"OK"];
-			[alert setMessageText:@"Error loading Micro.blog timeline"];
-			[alert setInformativeText:msg];
-			[alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse returnCode) {
-			}];
-		}
-	}
-}
-
-- (void) webView:(WebView *)sender resource:(id)identifier didFinishLoadingFromDataSource:(WebDataSource *)dataSource
-{
-	NSHTTPURLResponse* url_response = (NSHTTPURLResponse *)dataSource.response;
-	NSInteger status_code = [url_response statusCode];
-	if (status_code == 500) {
 	}
 }
 
