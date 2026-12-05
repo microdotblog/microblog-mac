@@ -11,11 +11,17 @@
 #import "SAMKeychain.h"
 
 #import <sys/utsname.h>
+#import <AppKit/AppKit.h>
 
 static NSString* const kStatsPath = @"/account/stats";
 static NSString* const kStatsInstallIDPrefKey = @"StatsInstallID";
 
 @interface MBStatsController ()
+
+@property (strong, nonatomic) NSTimer* activityTimer;
+@property (strong, nonatomic) NSDate* lastSentAt;
+@property (copy, nonatomic) NSString* lastUsername;
+@property (assign, nonatomic) BOOL isSending;
 
 - (void) sendStatsOnMainThread;
 - (NSDictionary *) statsDictionary;
@@ -23,6 +29,35 @@ static NSString* const kStatsInstallIDPrefKey = @"StatsInstallID";
 @end
 
 @implementation MBStatsController
+
+- (instancetype) init
+{
+	self = [super init];
+	if (self) {
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(activityChanged:) name:NSApplicationDidBecomeActiveNotification object:nil];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(activityChanged:) name:kRefreshAccountsNotification object:nil];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(activityChanged:) name:kSwitchAccountNotification object:nil];
+		__weak MBStatsController* weak_self = self;
+		self.activityTimer = [NSTimer scheduledTimerWithTimeInterval:300 repeats:YES block:^(NSTimer* timer) {
+			[weak_self sendStats];
+		}];
+	}
+	return self;
+}
+
+- (void) dealloc
+{
+	[self.activityTimer invalidate];
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void) activityChanged:(NSNotification *)notification
+{
+	// account switch observers must finish updating the selected account first
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[self sendStats];
+	});
+}
 
 - (void) sendStats
 {
@@ -38,13 +73,26 @@ static NSString* const kStatsInstallIDPrefKey = @"StatsInstallID";
 
 - (void) sendStatsOnMainThread
 {
-	if (![self hasAccountToken]) {
+	if (![NSApp isActive] || self.isSending || ![self hasAccountToken]) {
 		return;
 	}
 
+	NSString* username = [RFSettings stringForKey:kAccountUsername];
+	if ([self.lastUsername isEqualToString:username] && self.lastSentAt && -[self.lastSentAt timeIntervalSinceNow] < 300) {
+		return;
+	}
+
+	self.isSending = YES;
 	NSDictionary* stats = [self statsDictionary];
 	RFClient* client = [[RFClient alloc] initWithPath:kStatsPath];
 	[client postWithObject:stats completion:^(UUHttpResponse* response) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			self.isSending = NO;
+			if (!response.httpError && response.httpResponse.statusCode == 200) {
+				self.lastSentAt = [NSDate date];
+				self.lastUsername = username;
+			}
+		});
 	}];
 }
 
@@ -66,6 +114,9 @@ static NSString* const kStatsInstallIDPrefKey = @"StatsInstallID";
 	double memory_gb = (double)memory_bytes / (1024.0 * 1024.0 * 1024.0);
 
 	return @{
+		@"app_name": @"Micro.blog",
+		@"platform": @"macos",
+		@"os_version": [self macOSVersion],
 		@"app_version": [self appVersion],
 		@"app_build": [self appBuild],
 		@"macos_version": [self macOSVersion],
