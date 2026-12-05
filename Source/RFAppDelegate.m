@@ -95,6 +95,7 @@
 	}
 	else if (self.hasPerformedDeferredAccountSetup) {
 		[self setupBookmarks];
+		[self.statsController sendStats];
 	}
 }
 

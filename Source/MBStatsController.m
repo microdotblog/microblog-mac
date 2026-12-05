@@ -14,6 +14,8 @@
 
 static NSString* const kStatsPath = @"/account/stats";
 static NSString* const kStatsInstallIDPrefKey = @"StatsInstallID";
+static NSString* const kStatsLastSubmissionDatePrefKey = @"StatsLastSubmissionDate";
+static NSTimeInterval const kStatsMinimumInterval = 60 * 60;
 
 @interface MBStatsController ()
 
@@ -42,8 +44,17 @@ static NSString* const kStatsInstallIDPrefKey = @"StatsInstallID";
 		return;
 	}
 
+	NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
+	NSDate* now = [NSDate date];
+	NSDate* last_submission = [defaults objectForKey:kStatsLastSubmissionDatePrefKey];
+	if ([last_submission isKindOfClass:[NSDate class]] && [now timeIntervalSinceDate:last_submission] < kStatsMinimumInterval) {
+		return;
+	}
+
 	NSDictionary* stats = [self statsDictionary];
 	RFClient* client = [[RFClient alloc] initWithPath:kStatsPath];
+	// Rate-limit attempts too, so failed requests cannot repeat on every activation.
+	[defaults setObject:now forKey:kStatsLastSubmissionDatePrefKey];
 	[client postWithObject:stats completion:^(UUHttpResponse* response) {
 	}];
 }
