@@ -62,6 +62,7 @@
 @property (strong, nonatomic) IBOutlet NSTextField* downloadModelStatusField;
 @property (strong, nonatomic) IBOutlet NSTextField* downloadModelRemainingField;
 @property (strong, nonatomic) IBOutlet NSProgressIndicator* robotsGlobalSpinner;
+@property (assign, nonatomic, readonly) NSUInteger aiSettingsRequestID;
 
 @property (strong, nonatomic) RFWordpressController* wordpressController;
 @property (assign, nonatomic) BOOL hasShownWindow;

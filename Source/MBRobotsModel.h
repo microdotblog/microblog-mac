@@ -20,6 +20,7 @@ extern NSString* const MBRobotsModelBaseURLString;
 + (NSString *) localModelFolderPath;
 + (BOOL) isLocalModelSupported;
 + (BOOL) isLocalModelAvailable;
++ (BOOL) isLocalModelEnabled;
 + (unsigned long long) localModelStorageBytes;
 + (void) runPrompt:(NSString *)string completion:(void (^)(NSString* result))completion;
 + (void) runPrompt:(NSString *)string imageFilePath:(NSString *)imageFilePath completion:(void (^)(NSString* result))completion;

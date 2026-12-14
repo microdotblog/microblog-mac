@@ -153,7 +153,6 @@ static uint64_t const kMinimumStorageBytes = 20 * kBytesPerGB;
 
 	self.isCancelling = YES;
 	[self.currentTask cancel];
-	[self cleanupCurrentDownload];
 	[self finishWithSuccess:NO cancelled:YES error:nil];
 }
 
@@ -182,10 +181,12 @@ static uint64_t const kMinimumStorageBytes = 20 * kBytesPerGB;
 	NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
 	request.HTTPMethod = @"HEAD";
 
+	// A cancelled task can finish after the user has started another download.
 	__weak MBRobotsController* weak_self = self;
+	__block __weak NSURLSessionDataTask* size_task = nil;
 	self.currentTask = [[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
 		MBRobotsController* strong_self = weak_self;
-		if (strong_self == nil || strong_self.isCancelling) {
+		if (!strong_self.isDownloading || strong_self.isCancelling || size_task != strong_self.currentTask) {
 			return;
 		}
 
@@ -216,7 +217,8 @@ static uint64_t const kMinimumStorageBytes = 20 * kBytesPerGB;
 		strong_self.currentTask = nil;
 		[strong_self loadExpectedContentLengthsForFilenames:filenames index:(index + 1) sizes:sizes totalBytes:(totalBytes + expected_length)];
 	}];
-	[self.currentTask resume];
+	size_task = self.currentTask;
+	[size_task resume];
 }
 
 - (void) downloadNextFile
@@ -382,8 +384,13 @@ static uint64_t const kMinimumStorageBytes = 20 * kBytesPerGB;
 	self.currentError = nil;
 }
 
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition disposition))completionHandler
+- (void) URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition disposition))completionHandler
 {
+	if (self.isCancelling || dataTask != self.currentTask) {
+		completionHandler(NSURLSessionResponseCancel);
+		return;
+	}
+
 	NSHTTPURLResponse* http_response = (NSHTTPURLResponse *)response;
 	if ([http_response isKindOfClass:[NSHTTPURLResponse class]] && (http_response.statusCode < 200 || http_response.statusCode >= 300)) {
 		self.currentError = [NSError errorWithDomain:NSURLErrorDomain code:http_response.statusCode userInfo:@{ NSLocalizedDescriptionKey: @"Could not download the model file." }];
@@ -406,8 +413,12 @@ static uint64_t const kMinimumStorageBytes = 20 * kBytesPerGB;
 	}
 }
 
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveData:(NSData *)data
+- (void) URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveData:(NSData *)data
 {
+	if (self.isCancelling || dataTask != self.currentTask) {
+		return;
+	}
+
 	@try {
 		[self.currentFileHandle writeData:data];
 	}
@@ -421,15 +432,14 @@ static uint64_t const kMinimumStorageBytes = 20 * kBytesPerGB;
 	[self postProgressForCurrentFile];
 }
 
-- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error
+- (void) URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error
 {
-	if (self.isCancelling) {
+	if (self.isCancelling || task != self.currentTask) {
 		return;
 	}
 
 	NSError* finished_error = self.currentError ?: error;
 	if (finished_error) {
-		[self cleanupCurrentDownload];
 		[self finishWithSuccess:NO cancelled:NO error:finished_error];
 		return;
 	}

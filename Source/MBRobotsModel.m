@@ -6,6 +6,8 @@
 #import "MBRobotsModel.h"
 
 #import "Micro_blog-Swift.h"
+#import "RFConstants.h"
+#import "RFSettings.h"
 
 #import <sys/sysctl.h>
 
@@ -96,6 +98,11 @@ NSString* const MBRobotsModelBaseURLString = @"https://s3.amazonaws.com/micro.bl
 	return YES;
 }
 
++ (BOOL) isLocalModelEnabled
+{
+	return [RFSettings boolForKey:kIsUsingAI] && [[NSUserDefaults standardUserDefaults] boolForKey:kUseLocalAIModelsPrefKey] && [self isLocalModelAvailable];
+}
+
 + (unsigned long long) localModelStorageBytes
 {
 	if (![self isLocalModelSupported]) {
@@ -125,31 +132,31 @@ NSString* const MBRobotsModelBaseURLString = @"https://s3.amazonaws.com/micro.bl
 
 + (void) runPrompt:(NSString *)string completion:(void (^)(NSString* result))completion
 {
-	if (![self isLocalModelAvailable]) {
+	if (![self isLocalModelEnabled]) {
 		completion(@"");
 		return;
 	}
 
 	[MBRobotsPromptRunner runPrompt:string modelFolderPath:[self localModelFolderPath] completion:^(NSString* result) {
-		completion(result ?: @"");
+		completion([self isLocalModelEnabled] ? (result ?: @"") : @"");
 	}];
 }
 
 + (void) runPrompt:(NSString *)string imageFilePath:(NSString *)imageFilePath completion:(void (^)(NSString* result))completion
 {
-	if (![self isLocalModelAvailable] || (imageFilePath.length == 0)) {
+	if (![self isLocalModelEnabled] || (imageFilePath.length == 0)) {
 		completion(@"");
 		return;
 	}
 
 	[MBRobotsPromptRunner runPrompt:string imageFilePath:imageFilePath modelFolderPath:[self localModelFolderPath] completion:^(NSString* result) {
-		completion(result ?: @"");
+		completion([self isLocalModelEnabled] ? (result ?: @"") : @"");
 	}];
 }
 
 + (void) preloadModelWithCompletion:(void (^)(BOOL success))completion
 {
-	if (![self isLocalModelAvailable]) {
+	if (![self isLocalModelEnabled]) {
 		completion(NO);
 		return;
 	}

@@ -25,6 +25,7 @@
 #import "UUString.h"
 #import "SAMKeychain.h"
 #import "NSAlert+Extras.h"
+#import "NSError+Extras.h"
 #import <CoreImage/CoreImage.h>
 
 static CGFloat const kToolbarHeight = 82;
@@ -115,6 +116,8 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 
 @property (strong, nonatomic) MBRobotsController* robotsController;
 @property (assign, nonatomic) BOOL isRobotsMachineSupported;
+@property (assign, nonatomic, readwrite) NSUInteger aiSettingsRequestID;
+@property (strong, nonatomic) NSMutableDictionary* pendingAISettings;
 
 @end
 
@@ -176,10 +179,22 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 
 - (void) appDidBecomeActiveNotification:(NSNotification *)notification
 {
-	[self updateRobotsSettingsIfAllowed];
-	if (![self.robotsPane isHidden]) {
-		[self refreshRobotsGlobalSettingsFromServer];
+	if (!self.window.isVisible || self.robotsPane.hidden) {
+		return;
 	}
+	[self updateRobotsSettingsIfAllowed];
+	[self refreshRobotsGlobalSettingsFromServer];
+}
+
+- (void) switchAccountNotification:(NSNotification *)notification
+{
+	// Let the timeline finish switching the default account first.
+	RFDispatchMainAsync(^{
+		[self setupRobotsGlobalSettings];
+		if (self.window.isVisible && !self.robotsPane.hidden) {
+			[self refreshRobotsGlobalSettingsFromServer];
+		}
+	});
 }
 
 - (void) removeAccountNotification:(NSNotification *)notification
@@ -262,6 +277,7 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appDidBecomeActiveNotification:) name:NSApplicationDidBecomeActiveNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(removeAccountNotification:) name:kRemoveAccountNotification object:self.accountsCollectionView];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshAccountsNotification:) name:kRefreshAccountsNotification object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(switchAccountNotification:) name:kSwitchAccountNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(backupDidUpdateNotification:) name:kBackupDidUpdateNotification object:nil];
 }
 
@@ -298,7 +314,7 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 - (void) setupRobotsSettings
 {
 	self.robotsController = [[MBRobotsController alloc] init];
-	[self setupRobotsGlobalSettings];
+	self.pendingAISettings = [NSMutableDictionary dictionary];
 
 	BOOL is_enabled = [[NSUserDefaults standardUserDefaults] boolForKey:kUseLocalAIModelsPrefKey];
 
@@ -310,33 +326,60 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 	self.robotsCheckbox.state = is_enabled ? NSControlStateValueOn : NSControlStateValueOff;
 	if (is_enabled) {
 		self.isRobotsMachineSupported = YES;
-		self.robotsCheckbox.enabled = YES;
 		[self updateRobotsStatusForEnabledModel];
+	}
+	else {
+		[self updateRobotsSettings];
+	}
+	[self setupRobotsGlobalSettings];
+	[self hideRobotsDownloadProgress];
+
+	if ([MBRobotsModel isLocalModelEnabled]) {
 		[MBRobotsModel preloadModelWithCompletion:^(BOOL success) {
 			if (!success) {
 				NSLog(@"Local AI model preload failed.");
 			}
 		}];
 	}
-	else {
-		[self updateRobotsSettings];
-	}
-	[self hideRobotsDownloadProgress];
 }
 
 - (void) setupRobotsGlobalSettings
 {
-	BOOL is_using_ai = [RFSettings boolForKey:kIsUsingAI];
+	RFAccount* account = [RFSettings defaultAccount];
+	NSNumber* pending = self.pendingAISettings[account.username ?: @""];
+	BOOL confirmed = account.username.length > 0 && [RFSettings boolForKey:kIsUsingAI account:account];
+	BOOL is_using_ai = pending ? pending.boolValue : confirmed;
 	self.robotsGlobalCheckbox.state = is_using_ai ? NSControlStateValueOn : NSControlStateValueOff;
-	self.robotsGlobalSpinner.hidden = YES;
-	[self.robotsGlobalSpinner stopAnimation:nil];
+	self.robotsGlobalCheckbox.enabled = (account.username.length > 0 && !pending);
+	self.robotsGlobalSpinner.hidden = !pending;
+	if (pending) {
+		[self.robotsGlobalSpinner startAnimation:nil];
+	}
+	else {
+		[self.robotsGlobalSpinner stopAnimation:nil];
+	}
+
+	// The local preference and downloaded files belong to this Mac, across accounts.
+	if (!confirmed && self.robotsCheckbox.state == NSControlStateValueOn) {
+		[self.robotsController cancelDownload];
+		[self hideRobotsDownloadProgress];
+		[MBRobotsModel unloadModel];
+	}
+	BOOL use_local = self.robotsController.isDownloading || [[NSUserDefaults standardUserDefaults] boolForKey:kUseLocalAIModelsPrefKey];
+	self.robotsCheckbox.state = (confirmed && use_local) ? NSControlStateValueOn : NSControlStateValueOff;
+	[self updateLocalAICheckboxEnabled];
+}
+
+- (void) updateLocalAICheckboxEnabled
+{
+	self.robotsCheckbox.enabled = self.isRobotsMachineSupported && self.robotsGlobalCheckbox.enabled && self.robotsGlobalCheckbox.state == NSControlStateValueOn;
 }
 
 - (void) refreshRobotsGlobalSettingsFromServer
 {
 	RFAccount* account = [RFSettings defaultAccount];
 	NSString* username = account.username;
-	if (username.length == 0) {
+	if (username.length == 0 || self.pendingAISettings[username]) {
 		return;
 	}
 
@@ -345,21 +388,28 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 		return;
 	}
 
+	NSUInteger request_id = ++self.aiSettingsRequestID;
 	RFClient* client = [[RFClient alloc] initWithPath:@"/account/verify"];
 	NSDictionary* args = @{
 		@"token": token
 	};
 	[client postWithParams:args completion:^(UUHttpResponse* response) {
-		NSNumber* is_using_ai = nil;
-		if ([response.parsedResponse isKindOfClass:[NSDictionary class]]) {
-			is_using_ai = [response.parsedResponse objectForKey:@"is_using_ai"];
+		NSInteger status = response.httpResponse.statusCode;
+		if (response.httpError || status < 200 || status >= 300) {
+			return;
+		}
+		NSDictionary* info = [RFAccount accountInfoFromVerificationResponse:response.parsedResponse];
+		NSNumber* is_using_ai = info[@"is_using_ai"];
+		if (!is_using_ai || ![info[@"username"] isEqualToString:username]) {
+			return;
 		}
 
 		RFDispatchMainAsync(^{
-			if (is_using_ai) {
-				BOOL is_enabled = [is_using_ai boolValue];
-				[RFSettings setBool:is_enabled forKey:kIsUsingAI];
-				self.robotsGlobalCheckbox.state = is_enabled ? NSControlStateValueOn : NSControlStateValueOff;
+			if (request_id != self.aiSettingsRequestID || ![username isEqualToString:[RFSettings defaultAccount].username]) {
+				return;
+			}
+			if (is_using_ai.boolValue != [RFSettings boolForKey:kIsUsingAI account:account]) {
+				[RFSettings setBool:is_using_ai.boolValue forKey:kIsUsingAI account:account];
 				[[NSNotificationCenter defaultCenter] postNotificationName:kRefreshAccountsNotification object:self];
 			}
 		});
@@ -773,6 +823,11 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 
 - (IBAction) aiCheckboxChecked:(id)sender
 {
+	if (!self.robotsCheckbox.enabled || ![RFSettings boolForKey:kIsUsingAI]) {
+		[self setupRobotsGlobalSettings];
+		return;
+	}
+
 	if (self.robotsCheckbox.state == NSControlStateValueOn) {
 		[self enableLocalRobotsModel];
 	}
@@ -783,21 +838,49 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 
 - (IBAction) aiGlobalCheckboxChecked:(id)sender
 {
-	BOOL is_using_ai = (self.robotsGlobalCheckbox.state == NSControlStateValueOn);
-	[RFSettings setBool:is_using_ai forKey:kIsUsingAI];
-	[[NSNotificationCenter defaultCenter] postNotificationName:kRefreshAccountsNotification object:self];
+	RFAccount* account = [RFSettings defaultAccount];
+	NSString* username = account.username;
+	if (!username.length || self.pendingAISettings[username]) {
+		[self setupRobotsGlobalSettings];
+		return;
+	}
 
-	self.robotsGlobalSpinner.hidden = NO;
-	[self.robotsGlobalSpinner startAnimation:nil];
+	BOOL is_using_ai = (self.robotsGlobalCheckbox.state == NSControlStateValueOn);
+	self.aiSettingsRequestID++;
+	self.pendingAISettings[username] = @(is_using_ai);
+	[self setupRobotsGlobalSettings];
 
 	RFClient* client = [[RFClient alloc] initWithPath:@"/account/ai"];
 	NSDictionary* args = @{
 		@"is_using_ai": @(is_using_ai ? 1 : 0)
 	};
 	[client postWithParams:args completion:^(UUHttpResponse* response) {
-		RFDispatchMainAsync(^{
-			[self.robotsGlobalSpinner stopAnimation:nil];
-			self.robotsGlobalSpinner.hidden = YES;
+		NSInteger status = response.httpResponse.statusCode;
+		NSDictionary* result = [response.parsedResponse isKindOfClass:[NSDictionary class]] ? response.parsedResponse : nil;
+		id error = result[@"error"];
+		BOOL success = !response.httpError && status >= 200 && status < 300 && result && (!error || error == [NSNull null]);
+
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[self.pendingAISettings removeObjectForKey:username];
+			BOOL is_current = [username isEqualToString:[RFSettings defaultAccount].username];
+			if (success) {
+				[RFSettings setBool:is_using_ai forKey:kIsUsingAI account:account];
+				if (is_current) {
+					[[NSNotificationCenter defaultCenter] postNotificationName:kRefreshAccountsNotification object:self];
+				}
+				return;
+			}
+
+			if (is_current) {
+				[self setupRobotsGlobalSettings];
+				[self refreshRobotsGlobalSettingsFromServer];
+			}
+			NSString* message = [error isKindOfClass:[NSString class]] ? error : nil;
+			if (message.length == 0 && response.httpError && (status < 200 || status >= 300)) {
+				message = [response.httpError mb_networkMessageWithResponse:response.httpResponse];
+			}
+			NSString* title = [NSString stringWithFormat:@"Couldn’t Save AI Setting for @%@", username];
+			[NSAlert rf_showOneButtonAlert:title message:message button:@"OK" completionHandler:NULL];
 		});
 	}];
 }
@@ -806,7 +889,7 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 {
 	self.isRobotsMachineSupported = [MBRobotsController isSupportedMachine];
 	self.robotsStatusField.stringValue = [MBRobotsController hasSupportedHardware] ? @"Requires: 20 GB available storage" : @"Requires: M1 or later and 24 GB of memory";
-	self.robotsCheckbox.enabled = self.isRobotsMachineSupported;
+	[self updateLocalAICheckboxEnabled];
 
 	if (!self.isRobotsMachineSupported) {
 		self.robotsCheckbox.state = NSControlStateValueOff;
@@ -853,16 +936,11 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 	[self updateRobotsSettings];
 
 	if (!self.isRobotsMachineSupported) {
-		self.robotsCheckbox.state = NSControlStateValueOff;
-		[[NSUserDefaults standardUserDefaults] setBool:NO forKey:kUseLocalAIModelsPrefKey];
 		return;
 	}
 
-	[[NSUserDefaults standardUserDefaults] setBool:YES forKey:kUseLocalAIModelsPrefKey];
-
 	if ([MBRobotsModel isLocalModelAvailable]) {
-		[self updateRobotsStatusForEnabledModel];
-		[self hideRobotsDownloadProgress];
+		[self robotsDownloadDidFinishWithSuccess:YES cancelled:NO error:nil];
 		return;
 	}
 
@@ -882,12 +960,18 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 		[self.robotsController cancelDownload];
 	}
 
+	[MBRobotsModel unloadModel];
 	[MBRobotsModel deleteLocalModelFiles];
 	[self hideRobotsDownloadProgress];
+	[self updateRobotsSettings];
 }
 
 - (void) updateRobotsDownloadProgressIndeterminate:(BOOL)indeterminate progress:(double)progress detail:(NSString *)detail
 {
+	if (self.robotsCheckbox.state != NSControlStateValueOn) {
+		return;
+	}
+
 	self.downloadModelProgressBar.hidden = NO;
 	self.downloadModelStatusField.hidden = NO;
 	self.downloadModelRemainingField.hidden = (detail.length == 0);
@@ -907,21 +991,26 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 
 - (void) robotsDownloadDidFinishWithSuccess:(BOOL)success cancelled:(BOOL)cancelled error:(NSError *)error
 {
+	// Cancellation already cleared the UI. Ignore callbacks queued before it.
+	if (cancelled || self.robotsCheckbox.state != NSControlStateValueOn) {
+		return;
+	}
+
+	[self hideRobotsDownloadProgress];
+	[[NSUserDefaults standardUserDefaults] setBool:success forKey:kUseLocalAIModelsPrefKey];
 	if (success) {
-		[[NSUserDefaults standardUserDefaults] setBool:YES forKey:kUseLocalAIModelsPrefKey];
-		self.robotsCheckbox.state = NSControlStateValueOn;
 		[self updateRobotsStatusForEnabledModel];
-		[self hideRobotsDownloadProgress];
 		[MBRobotsModel preloadModelWithCompletion:^(BOOL preload_success) {
-			if (!preload_success) {
-				NSLog(@"Local AI model preload failed.");
+			if (!preload_success && [MBRobotsModel isLocalModelEnabled]) {
+				[NSAlert rf_showOneButtonAlert:@"Couldn’t Load Local AI Model" message:@"The model files are on your Mac. Micro.blog will try loading them again the next time you use local AI." button:@"OK" completionHandler:NULL];
 			}
 		}];
 	}
 	else {
-		[[NSUserDefaults standardUserDefaults] setBool:NO forKey:kUseLocalAIModelsPrefKey];
 		self.robotsCheckbox.state = NSControlStateValueOff;
-		[self hideRobotsDownloadProgress];
+		[self updateRobotsSettings];
+		NSString* message = error.localizedDescription ?: @"The download didn’t finish. Check your internet connection and available storage, then try again.";
+		[NSAlert rf_showOneButtonAlert:@"Couldn’t Download Local AI Model" message:message button:@"OK" completionHandler:NULL];
 	}
 }
 

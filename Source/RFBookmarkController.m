@@ -12,7 +12,6 @@
 #import "RFClient.h"
 #import "RFConstants.h"
 #import "RFMacros.h"
-#import "RFSettings.h"
 #import "NSError+Extras.h"
 #import "Micro_blog-Swift.h"
 
@@ -151,7 +150,7 @@ static NSString* const kBookmarkSummaryPrompt = @"Summarize the following text i
 
 - (BOOL) canSummarizeBookmark
 {
-	return [RFSettings boolForKey:kIsUsingAI] && [MBRobotsModel isLocalModelAvailable];
+	return [MBRobotsModel isLocalModelEnabled];
 }
 
 - (void) summaryForBookmarkHTML:(NSString *)html urlString:(NSString *)urlString completion:(void (^)(NSString* summary))completion

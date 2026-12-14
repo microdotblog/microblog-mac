@@ -47,12 +47,10 @@ static NSString* const kLocalAltTextPrompt = @"Describe what's in this image in 
 	[self setupText];
 	[self setupDefaultButton];
 	
-	BOOL is_using_local_ai = [[NSUserDefaults standardUserDefaults] boolForKey:kUseLocalAIModelsPrefKey] && [MBRobotsModel isLocalModelAvailable];
-	BOOL is_using_ai = [RFSettings boolForKey:kIsUsingAI];
-	if (is_using_local_ai) {
+	if ([MBRobotsModel isLocalModelEnabled]) {
 		[self generateLocalAltText];
 	}
-	else if (is_using_ai) {
+	else if ([RFSettings boolForKey:kIsUsingAI]) {
 		[self startUpload];
 	}
 }

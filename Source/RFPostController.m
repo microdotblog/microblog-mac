@@ -52,6 +52,7 @@ static NSTimeInterval const kInitialCategoryResetDelay = 1.0;
 static NSTimeInterval const kAttachmentProgressDelay = 0.05;
 static NSTimeInterval const kServerAutosaveDelay = 10.0;
 static NSTimeInterval const kServerAutosaveMinimumInterval = 30.0;
+static NSInteger const kMaxSummaryChecks = 40;
 static const NSInteger kVideoProcessingMaxAttempts = 30;
 static const NSTimeInterval kVideoProcessingPollInterval = 2.0;
 static const CGFloat kPhotoLibraryTrayHeight = 155;
@@ -288,6 +289,7 @@ static const CGFloat kPhotoLibraryTrayHeight = 155;
 @property (strong, nonatomic) NSMutableSet* libraryPendingIdentifiers;
 @property (assign, nonatomic) BOOL libraryImportInProgress;
 @property (assign, nonatomic) BOOL hasClosed;
+@property (strong, nonatomic) RFClient* summaryClient;
 @property (assign, nonatomic) BOOL isEditingExistingPost;
 
 @property (strong, nonatomic) NSString* activeReplacementString;
@@ -687,6 +689,8 @@ static const CGFloat kPhotoLibraryTrayHeight = 155;
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(resetAutoCompleteNotification:) name:kResetUserAutoCompleteNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(postingCheckboxChangedNotification:) name:kPostingCheckboxChangedNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(summaryTextDidChange:) name:NSTextDidChangeNotification object:self.summaryTextView];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(summaryAccountDidChange:) name:kRefreshAccountsNotification object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(summaryAccountDidChange:) name:kSwitchAccountNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(categoryWasRenamedNotification:) name:kCategoryWasRenamedNotification object:nil];
 }
 
@@ -950,7 +954,7 @@ static const CGFloat kPhotoLibraryTrayHeight = 155;
 
 - (void) updateGenerateEnabled
 {
-	self.generateSummaryButton.enabled = [[self currentText] length] > 0;
+	self.generateSummaryButton.enabled = !self.summaryClient && [[self currentText] length] > 0;
 }
 
 - (NSString *) postButtonTitle
@@ -1064,6 +1068,7 @@ static const CGFloat kPhotoLibraryTrayHeight = 155;
 	[self.libraryProgress stopAnimation:nil];
 	self.libraryProgress.hidden = YES;
 	self.hasClosed = YES;
+	[self stopGeneratingSummary];
 	self.libraryPicker.selectAsset = nil;
 	self.libraryBrowser.delegate = nil;
 	if (self.libraryKeyMonitor) {
@@ -1647,15 +1652,25 @@ static const CGFloat kPhotoLibraryTrayHeight = 155;
 	[self updateGenerateEnabled];
 }
 
+- (void) summaryAccountDidChange:(NSNotification *)notification
+{
+	if ([notification.name isEqualToString:kSwitchAccountNotification]) {
+		[self stopGeneratingSummary];
+		// The timeline sets the default account during the same notification.
+		RFDispatchMainAsync(^{
+			[self summaryTextDidChange:nil];
+		});
+	}
+	else {
+		[self summaryTextDidChange:nil];
+	}
+}
+
 - (void) summaryTextDidChange:(NSNotification *)notification
 {
 	BOOL is_using_ai = [RFSettings boolForKey:kIsUsingAI];
-	if (!is_using_ai) {
-		// always hide Generate button if AI disabled
-		self.generateSummaryButton.hidden = YES;
-		self.summaryTextHeightConstraint.constant = 60;
-	}
-	else if (self.summaryTextView.string.length > 0) {
+	if (!is_using_ai || self.summaryTextView.string.length > 0) {
+		[self stopGeneratingSummary];
 		self.generateSummaryButton.hidden = YES;
 		self.summaryTextHeightConstraint.constant = 60;
 	}
@@ -2738,6 +2753,10 @@ static const CGFloat kPhotoLibraryTrayHeight = 155;
 
 - (IBAction) generateSummary:(id)sender
 {
+	if (self.hasClosed || self.summaryClient || ![RFSettings boolForKey:kIsUsingAI]) {
+		return;
+	}
+
 	[self.summaryProgress startAnimation:nil];
 	
 	NSString* s = [self currentText];
@@ -2746,40 +2765,67 @@ static const CGFloat kPhotoLibraryTrayHeight = 155;
 	NSURL* url = [NSURL URLWithString:destination_uid];
 
 	RFClient* client = [[RFClient alloc] initWithFormat:@"/account/posts/%@/summarize", url.host];
+	self.summaryClient = client;
+	[self updateGenerateEnabled];
 	NSDictionary* args = @{
 		@"text": s,
 		@"id": @""
 	};
 	[client postWithParams:args completion:^(UUHttpResponse* response) {
 		RFDispatchMainAsync (^{
-			[self.summaryTimer invalidate];
-			self.summaryTimer = [NSTimer scheduledTimerWithTimeInterval:1.5 repeats:YES block:^(NSTimer* timer) {
-				[self checkSummary];
-			}];
+			if (client != self.summaryClient) {
+				return;
+			}
+			if (response.httpError || ![response.parsedResponse isKindOfClass:[NSDictionary class]] || response.parsedResponse[@"error"]) {
+				[self stopGeneratingSummary];
+				return;
+			}
+			[self scheduleSummaryCheck:1];
 		});
 	}];
 }
 
-- (void) checkSummary
+- (void) stopGeneratingSummary
 {
-	NSString* destination_uid = [self currentDestinationUID];
-	NSURL* url = [NSURL URLWithString:destination_uid];
+	[self.summaryTimer invalidate];
+	self.summaryTimer = nil;
+	self.summaryClient = nil;
+	[self.summaryProgress stopAnimation:nil];
+	[self updateGenerateEnabled];
+}
 
-	RFClient* client = [[RFClient alloc] initWithFormat:@"/account/posts/%@/summarize", url.host];
-	[client getWithQueryArguments:nil completion:^(UUHttpResponse* response) {
-		RFDispatchMainAsync (^{
-			if ([response.parsedResponse isKindOfClass:[NSDictionary class]]) {
-				NSDictionary* latest = [response.parsedResponse objectForKey:@"latest"];
-				NSString* summary = [latest objectForKey:@"summary"];
-				if (summary.length > 0) {
-					[self.summaryTextView setString:summary];
-					[self.summaryTimer invalidate];
-					[self.summaryProgress stopAnimation:nil];
+- (void) scheduleSummaryCheck:(NSInteger)attempt
+{
+	RFClient* client = self.summaryClient;
+	self.summaryTimer = [NSTimer scheduledTimerWithTimeInterval:1.5 repeats:NO block:^(NSTimer* timer) {
+		if (![RFSettings boolForKey:kIsUsingAI]) {
+			[self stopGeneratingSummary];
+			return;
+		}
+		[client getWithCompletion:^(UUHttpResponse* response) {
+			RFDispatchMainAsync(^{
+				if (client != self.summaryClient) {
+					return;
+				}
+				NSDictionary* result = [response.parsedResponse isKindOfClass:[NSDictionary class]] ? response.parsedResponse : nil;
+				NSDictionary* latest = [result[@"latest"] isKindOfClass:[NSDictionary class]] ? result[@"latest"] : nil;
+				NSString* summary = latest[@"summary"];
+				if (response.httpError || !latest) {
+					[self stopGeneratingSummary];
+				}
+				else if ([summary isKindOfClass:[NSString class]] && summary.length > 0) {
+					self.summaryTextView.string = summary;
 					[self summaryTextDidChange:nil];
 					[self updateEditedState];
 				}
-			}
-		});
+				else if (attempt < kMaxSummaryChecks) {
+					[self scheduleSummaryCheck:attempt + 1];
+				}
+				else {
+					[self stopGeneratingSummary];
+				}
+			});
+		}];
 	}];
 }
 
@@ -3669,7 +3715,7 @@ static const CGFloat kPhotoLibraryTrayHeight = 155;
 		video_path = photo.tempVideoPath;
 	}
 	if (video_path.length == 0) {
-		[self handleVideoUploadFailureWithMessage:@"The video file could not be opened." photo:photo];
+		[self handleVideoUploadFailureWithMessage:@"The video file could not be opened."];
 		return;
 	}
 
@@ -3691,13 +3737,15 @@ static const CGFloat kPhotoLibraryTrayHeight = 155;
 		if (error && !reportedFailure) {
 			reportedFailure = YES;
 			NSString* message = [error mb_networkMessageWithResponse:nil];
-			[strongSelf handleVideoUploadFailureWithMessage:message photo:photo];
+			[strongSelf handleVideoUploadFailureWithMessage:message];
 			return;
 		}
 
 		if (!didCompleteUpload && percent >= 1.0) {
 			didCompleteUpload = YES;
 
+			// uploadFinished clears the file ID before calling back.
+			NSString* file_id = uploader.currentFileID;
 			[uploader uploadFinished:^(BOOL success) {
 				__strong typeof(self) innerSelf = weakSelf;
 				if (!innerSelf) {
@@ -3706,17 +3754,12 @@ static const CGFloat kPhotoLibraryTrayHeight = 155;
 
 				innerSelf.videoUploader = nil;
 
-				if (!success) {
-					[innerSelf handleVideoUploadFailureWithMessage:@"The video upload failed. Please try again." photo:photo];
+				if (!success || file_id.length == 0) {
+					[innerSelf handleVideoUploadFailureWithMessage:@"The video upload failed. Please try again."];
 					return;
 				}
 
-				[innerSelf pollForProcessedVideoAttempt:0 completion:^(NSString * _Nullable movieURL) {
-					if (movieURL.length == 0) {
-						[innerSelf handleVideoUploadFailureWithMessage:@"The video upload finished but no URL was returned." photo:photo];
-						return;
-					}
-
+				[innerSelf pollForProcessedVideo:file_id attempt:0 completion:^(NSString* movieURL) {
 					photo.publishedURL = movieURL;
 					[photo removeTemporaryVideo];
 
@@ -3729,111 +3772,44 @@ static const CGFloat kPhotoLibraryTrayHeight = 155;
 	}];
 }
 
-- (void) handleVideoUploadFailureWithMessage:(NSString *)message photo:(RFPhoto *)photo
+- (void) handleVideoUploadFailureWithMessage:(NSString *)message
 {
 	[NSAlert rf_showOneButtonAlert:@"Error Uploading Video" message:message button:@"OK" completionHandler:NULL];
 	[self hideProgressHeader];
-	[photo removeTemporaryVideo];
 	self.videoUploader = nil;
 }
 
-- (void) pollForProcessedVideoAttempt:(NSInteger)attempt completion:(void (^)(NSString * _Nullable movieURL))handler
+- (void) pollForProcessedVideo:(NSString *)fileID attempt:(NSInteger)attempt completion:(void (^)(NSString *movieURL))handler
 {
-	if (attempt >= kVideoProcessingMaxAttempts) {
-		RFDispatchMainAsync (^{
-			if (handler) {
-				handler(nil);
-			}
-		});
-		return;
-	}
+	RFClient* client = [[RFClient alloc] initWithPath:@"/micropub/media"];
+	NSDictionary* args = @{ @"q": @"status", @"file_id": fileID };
+	[client getWithQueryArguments:args completion:^(UUHttpResponse* response) {
+		NSDictionary* json = [response.parsedResponse isKindOfClass:[NSDictionary class]] ? response.parsedResponse : nil;
+		NSInteger status_code = response.httpResponse.statusCode;
+		BOOL http_success = !response.httpError && status_code >= 200 && status_code < 300;
+		NSNumber* processing = [json[@"is_processing"] isKindOfClass:[NSNumber class]] ? json[@"is_processing"] : nil;
+		NSString* message = [json[@"error_description"] isKindOfClass:[NSString class]] ? json[@"error_description"] : nil;
+		BOOL has_error = message.length > 0 || (json[@"error"] != nil && json[@"error"] != [NSNull null]);
 
-	RFClient* client = [[RFClient alloc] initWithPath:@"/posts/check"];
-	[client getWithCompletion:^(UUHttpResponse* response) {
-		NSDictionary* json = nil;
-		if ([response.parsedResponse isKindOfClass:[NSDictionary class]]) {
-			json = (NSDictionary *)response.parsedResponse;
+		BOOL retryable = status_code == 0 || status_code >= 500 || (http_success && processing.boolValue);
+		if (retryable && !has_error) {
+			if (attempt + 1 < kVideoProcessingMaxAttempts) {
+				RFDispatchSeconds(kVideoProcessingPollInterval, ^{
+					[self pollForProcessedVideo:fileID attempt:(attempt + 1) completion:handler];
+				});
+				return;
+			}
+			message = @"The video upload timed out. Please check your uploads before trying again.";
 		}
 
-		if (json == nil) {
-			if (attempt + 1 >= kVideoProcessingMaxAttempts) {
-				RFDispatchMainAsync (^{
-					if (handler) {
-						handler(nil);
-					}
-				});
+		NSString* movie_url = [json[@"url"] isKindOfClass:[NSString class]] ? json[@"url"] : nil;
+		NSURL* url = movie_url.length > 0 ? [NSURL URLWithString:movie_url] : nil;
+		RFDispatchMainAsync (^{
+			if (http_success && !has_error && processing && !processing.boolValue && url.host.length > 0) {
+				handler(movie_url);
 			}
 			else {
-				RFDispatchSeconds(kVideoProcessingPollInterval, ^{
-					[self pollForProcessedVideoAttempt:(attempt + 1) completion:handler];
-				});
-			}
-			return;
-		}
-
-		BOOL is_processing = YES;
-		id processing_value = [json objectForKey:@"is_processing"];
-		if ([processing_value isKindOfClass:[NSNumber class]]) {
-			is_processing = [processing_value boolValue];
-		}
-		else if ([processing_value isKindOfClass:[NSString class]]) {
-			is_processing = [processing_value boolValue];
-		}
-		else {
-			is_processing = NO;
-		}
-
-		if (!is_processing) {
-			[self fetchLatestUploadURLWithCompletion:^(NSString * _Nullable url) {
-				if (handler) {
-					handler(url);
-				}
-			}];
-		}
-		else {
-			RFDispatchSeconds(kVideoProcessingPollInterval, ^{
-				[self pollForProcessedVideoAttempt:(attempt + 1) completion:handler];
-			});
-		}
-	}];
-}
-
-- (void) fetchLatestUploadURLWithCompletion:(void (^)(NSString * _Nullable url))handler
-{
-	NSString* destination_uid = [self currentDestinationUID];
-
-	NSDictionary* args = @{
-		@"q": @"source",
-		@"mp-destination": destination_uid
-	};
-
-	RFClient* client = [[RFClient alloc] initWithPath:@"/micropub/media"];
-	[client getWithQueryArguments:args completion:^(UUHttpResponse* response) {
-		NSString* movie_url = nil;
-
-		if ([response.parsedResponse isKindOfClass:[NSDictionary class]]) {
-			NSArray* items = [response.parsedResponse objectForKey:@"items"];
-			for (NSDictionary* item in items) {
-				id url_value = [item objectForKey:@"url"];
-				if ([url_value isKindOfClass:[NSArray class]]) {
-					id first_url = [url_value firstObject];
-					if ([first_url isKindOfClass:[NSString class]]) {
-						movie_url = first_url;
-					}
-				}
-				else if ([url_value isKindOfClass:[NSString class]]) {
-					movie_url = url_value;
-				}
-				
-				if ([movie_url.pathExtension isEqualToString:@"m3u8"]) {
-					break;
-				}
-			}
-		}
-
-		RFDispatchMainAsync (^{
-			if (handler) {
-				handler(movie_url);
+				[self handleVideoUploadFailureWithMessage:message.length > 0 ? message : @"The video could not be processed. Please try again."];
 			}
 		});
 	}];

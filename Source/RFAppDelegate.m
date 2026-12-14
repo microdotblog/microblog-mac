@@ -971,6 +971,7 @@
 
 - (void) verifyAppToken:(NSString *)token showTimelineOnSuccess:(BOOL)showTimelineOnSuccess
 {
+	NSUInteger ai_request_id = self.prefsController.aiSettingsRequestID;
 	RFClient* client = [[RFClient alloc] initWithPath:@"/account/verify"];
 	NSDictionary* args = @{
 		@"token": token
@@ -1008,11 +1009,15 @@
 					[RFSettings setString:info[key] forKey:string_settings[key] account:a];
 				}
 			}
-			NSDictionary* boolean_settings = @{ @"has_site": kHasSnippetsBlog, @"is_premium": kIsPremium, @"is_using_ai": kIsUsingAI };
+			NSDictionary* boolean_settings = @{ @"has_site": kHasSnippetsBlog, @"is_premium": kIsPremium };
 			for (NSString* key in boolean_settings) {
 				if (info[key]) {
 					[RFSettings setBool:[info[key] boolValue] forKey:boolean_settings[key] account:a];
 				}
+			}
+			// A newer AI request in Preferences takes precedence over launch verification.
+			if (info[@"is_using_ai"] && (showTimelineOnSuccess || ai_request_id == self.prefsController.aiSettingsRequestID)) {
+				[RFSettings setBool:[info[@"is_using_ai"] boolValue] forKey:kIsUsingAI account:a];
 			}
 			if (showTimelineOnSuccess) {
 				[self loadTimelineWithToken:token account:a];

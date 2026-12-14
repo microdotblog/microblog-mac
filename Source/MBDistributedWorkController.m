@@ -7,7 +7,6 @@
 
 #import "MBLogFile.h"
 #import "MBRobotsModel.h"
-#import "RFConstants.h"
 #import "RFClient.h"
 #import "RFSettings.h"
 
@@ -181,11 +180,7 @@ static double const kDistributedWorkMaximumCPUUsage = 0.20;
 
 - (BOOL) canProcessWorkNow
 {
-	if (![[NSUserDefaults standardUserDefaults] boolForKey:kUseLocalAIModelsPrefKey]) {
-		return NO;
-	}
-
-	if (![MBRobotsModel isLocalModelAvailable]) {
+	if (![MBRobotsModel isLocalModelEnabled]) {
 		return NO;
 	}
 
@@ -278,7 +273,7 @@ static double const kDistributedWorkMaximumCPUUsage = 0.20;
 		return;
 	}
 
-	if (![MBRobotsModel isLocalModelAvailable]) {
+	if (![MBRobotsModel isLocalModelEnabled]) {
 		return;
 	}
 
@@ -295,6 +290,11 @@ static double const kDistributedWorkMaximumCPUUsage = 0.20;
 	[self processWork:item url:url completion:^(NSString* text) {
 		MBDistributedWorkController* strong_self = weak_self;
 		if (strong_self == nil) {
+			return;
+		}
+
+		if (![MBRobotsModel isLocalModelEnabled]) {
+			strong_self.isProcessingWork = NO;
 			return;
 		}
 
@@ -335,7 +335,7 @@ static double const kDistributedWorkMaximumCPUUsage = 0.20;
 				return;
 			}
 
-			if (![MBRobotsModel isLocalModelAvailable]) {
+			if (![MBRobotsModel isLocalModelEnabled]) {
 				strong_self.isProcessingWork = NO;
 				[strong_self processNextQueuedWorkItem];
 				return;
