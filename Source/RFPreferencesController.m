@@ -31,6 +31,7 @@
 static CGFloat const kToolbarHeight = 82;
 static NSString* const kAccountCellIdentifier = @"AccountCell";
 static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
+static NSTimeInterval const kAISettingsRefreshInterval = 5 * 60;
 
 @interface MBLinkTextField : NSTextField
 
@@ -118,6 +119,7 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 @property (assign, nonatomic) BOOL isRobotsMachineSupported;
 @property (assign, nonatomic, readwrite) NSUInteger aiSettingsRequestID;
 @property (strong, nonatomic) NSMutableDictionary* pendingAISettings;
+@property (strong, nonatomic) NSMutableDictionary* lastAIRefreshDates;
 
 @end
 
@@ -127,6 +129,8 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 {
 	self = [super initWithWindowNibName:@"Preferences"];
 	if (self) {
+		self.pendingAISettings = [NSMutableDictionary dictionary];
+		self.lastAIRefreshDates = [NSMutableDictionary dictionary];
 	}
 	
 	return self;
@@ -183,7 +187,6 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 		return;
 	}
 	[self updateRobotsSettingsIfAllowed];
-	[self refreshRobotsGlobalSettingsFromServer];
 }
 
 - (void) switchAccountNotification:(NSNotification *)notification
@@ -314,7 +317,6 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 - (void) setupRobotsSettings
 {
 	self.robotsController = [[MBRobotsController alloc] init];
-	self.pendingAISettings = [NSMutableDictionary dictionary];
 
 	BOOL is_enabled = [[NSUserDefaults standardUserDefaults] boolForKey:kUseLocalAIModelsPrefKey];
 
@@ -375,6 +377,26 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 	self.robotsCheckbox.enabled = self.isRobotsMachineSupported && self.robotsGlobalCheckbox.enabled && self.robotsGlobalCheckbox.state == NSControlStateValueOn;
 }
 
+- (void) recordAIRefreshForUsername:(NSString *)username
+{
+	self.lastAIRefreshDates[username] = [NSDate date];
+}
+
+- (void) refreshAISettingsIfNeeded
+{
+	NSString* username = [RFSettings defaultAccount].username;
+	if (username.length == 0) {
+		return;
+	}
+
+	NSDate* last_refresh = self.lastAIRefreshDates[username];
+	if (last_refresh && -last_refresh.timeIntervalSinceNow < kAISettingsRefreshInterval) {
+		return;
+	}
+
+	[self refreshRobotsGlobalSettingsFromServer];
+}
+
 - (void) refreshRobotsGlobalSettingsFromServer
 {
 	RFAccount* account = [RFSettings defaultAccount];
@@ -388,6 +410,8 @@ static double const kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
 		return;
 	}
 
+	// Count attempts so switching apps during a slow or failed request can't trigger a burst.
+	[self recordAIRefreshForUsername:username];
 	NSUInteger request_id = ++self.aiSettingsRequestID;
 	RFClient* client = [[RFClient alloc] initWithPath:@"/account/verify"];
 	NSDictionary* args = @{

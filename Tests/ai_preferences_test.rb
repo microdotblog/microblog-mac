@@ -10,7 +10,9 @@ def methods_from(root, file, *names)
 	end.join("\n")
 end
 
-prefs = methods_from(root, 'RFPreferencesController', 'setupRobotsGlobalSettings',
+activation = methods_from(root, 'RFAppDelegate', 'applicationDidBecomeActive')
+interval = File.read(File.join(root, 'Source/RFPreferencesController.m'))[/^static NSTimeInterval const kAISettingsRefreshInterval = .*;$/] or abort 'Missing AI refresh interval'
+prefs = methods_from(root, 'RFPreferencesController', 'setupRobotsGlobalSettings', 'recordAIRefreshForUsername', 'refreshAISettingsIfNeeded',
 	'updateLocalAICheckboxEnabled', 'refreshRobotsGlobalSettingsFromServer', 'aiGlobalCheckboxChecked',
 	'aiCheckboxChecked', 'robotsDownloadDidFinishWithSuccess')
 local = methods_from(root, 'MBRobotsModel', 'isLocalModelEnabled')
@@ -60,6 +62,7 @@ source = <<~OBJC
 	@end
 
 	static UUHttpSessionResponseHandler verify, save, generate, poll;
+	static NSInteger verify_count;
 	@interface RFClient : NSObject
 	@property (copy) NSString* path;
 	@end
@@ -78,6 +81,7 @@ source = <<~OBJC
 	- (void) postWithParams:(NSDictionary *)args completion:(UUHttpSessionResponseHandler)handler
 	{
 		if ([self.path isEqual:@"/account/verify"]) {
+			verify_count++;
 			verify = [handler copy];
 		}
 		else if ([self.path hasSuffix:@"/summarize"]) {
@@ -127,11 +131,13 @@ source = <<~OBJC
 	- (void) startAnimation:(id)sender { self.animating = YES; }
 	- (void) stopAnimation:(id)sender { self.animating = NO; }
 	@end
+	#{interval}
 	@interface Preferences : NSObject
 	@property NSUInteger aiSettingsRequestID;
 	@property BOOL isRobotsMachineSupported;
 	@property (strong) MBRobotsController* robotsController;
 	@property (strong) NSMutableDictionary* pendingAISettings;
+	@property (strong) NSMutableDictionary* lastAIRefreshDates;
 	@property (strong) Control *robotsGlobalCheckbox, *robotsGlobalSpinner, *robotsCheckbox;
 	@end
 	@implementation Preferences
@@ -142,6 +148,18 @@ source = <<~OBJC
 	- (void) disableLocalRobotsModel { NSCAssert(NO, @"Global opt-out must not delete local model files"); }
 	#{prefs}
 	#{bookmark}
+	@end
+
+	@interface App : NSObject
+	@property (strong) Preferences* prefsController;
+	@property BOOL hasCompletedInitialActivation, hasPerformedDeferredAccountSetup;
+	@end
+	@implementation App
+	- (void) showMainWindow:(id)sender {}
+	- (void) setupBookmarks {}
+	- (App *) statsController { return self; }
+	- (void) sendStats {}
+	#{activation}
 	@end
 
 	static NSInteger const kMaxSummaryChecks = 2;
@@ -170,6 +188,36 @@ source = <<~OBJC
 			saved = [@{ @"a": @YES, @"b": @YES } mutableCopy];
 			Preferences* p = [Preferences new];
 			p.pendingAISettings = [NSMutableDictionary dictionary];
+			p.lastAIRefreshDates = [NSMutableDictionary dictionary];
+
+			// Activate before the Preferences window or its controls exist.
+			App* app = [App new];
+			app.prefsController = p;
+			[p recordAIRefreshForUsername:a.username];
+			[app applicationDidBecomeActive:nil];
+			p.lastAIRefreshDates[a.username] = [NSDate dateWithTimeIntervalSinceNow:-299];
+			[app applicationDidBecomeActive:nil];
+			NSCAssert(verify_count == 0, @"Reuse launch verification for five minutes");
+			p.lastAIRefreshDates[a.username] = [NSDate dateWithTimeIntervalSinceNow:-300];
+			[app applicationDidBecomeActive:nil];
+			[app applicationDidBecomeActive:nil];
+			NSCAssert(verify_count == 1, @"Refresh once after five minutes, even while a request is pending");
+			verify(Response(200, @{ @"username": @"a", @"is_using_ai": @NO }));
+			NSCAssert(![saved[@"a"] boolValue], @"Apply a remote change with Preferences closed");
+			active = b;
+			[app applicationDidBecomeActive:nil];
+			NSCAssert(verify_count == 2, @"Another account has its own refresh interval");
+			verify(Response(503, nil));
+			[app applicationDidBecomeActive:nil];
+			active = nil;
+			[app applicationDidBecomeActive:nil];
+			active = a;
+			[app applicationDidBecomeActive:nil];
+			NSCAssert(verify_count == 2, @"Throttle failures and account switches, and skip signed-out activations");
+			[p refreshRobotsGlobalSettingsFromServer];
+			NSCAssert(verify_count == 3, @"A manual refresh bypasses the foreground throttle");
+			verify(Response(200, @{ @"username": @"a", @"is_using_ai": @YES }));
+
 			p.robotsGlobalCheckbox = [Control new];
 			p.robotsGlobalSpinner = [Control new];
 			p.robotsCheckbox = [Control new];
@@ -187,9 +235,14 @@ source = <<~OBJC
 			NSCAssert(p.robotsCheckbox.enabled && p.robotsCheckbox.state && [p canSummarizeBookmark], @"Both AI preferences are on");
 			[p refreshRobotsGlobalSettingsFromServer];
 			UUHttpSessionResponseHandler old_verify = verify;
+			[app applicationDidBecomeActive:nil];
+			NSCAssert(verify == old_verify, @"Opening the AI pane already refreshed the setting");
 			box.state = NSControlStateValueOff;
 			[p aiGlobalCheckboxChecked:nil];
 			[p setupRobotsGlobalSettings];
+			p.lastAIRefreshDates[a.username] = [NSDate dateWithTimeIntervalSinceNow:-300];
+			[app applicationDidBecomeActive:nil];
+			NSCAssert(verify == old_verify, @"An activation cannot start verification during a save");
 			[p refreshRobotsGlobalSettingsFromServer];
 			NSCAssert(verify == old_verify && !box.enabled && !box.state && p.robotsGlobalSpinner.animating, @"Keep pending state through refresh");
 			NSCAssert(!p.robotsCheckbox.enabled, @"Lock local AI while saving the global setting");

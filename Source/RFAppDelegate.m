@@ -83,6 +83,8 @@
 
 	self.postWindows = [NSMutableArray array];
 	self.photoWindows = [NSMutableArray array];
+	// Account settings sync even if the Preferences window is never opened.
+	self.prefsController = [[RFPreferencesController alloc] init];
 
 	[self showTimelineOrWelcome];
 }
@@ -90,6 +92,7 @@
 - (void) applicationDidBecomeActive:(NSNotification *)notification
 {
 	[self showMainWindow:nil];
+	[self.prefsController refreshAISettingsIfNeeded];
 	if (!self.hasCompletedInitialActivation) {
 		self.hasCompletedInitialActivation = YES;
 	}
@@ -244,6 +247,7 @@
 			self.timelineController = [[RFTimelineController alloc] init];
 			[self.timelineController showWindow:nil];
 
+			[self.prefsController recordAIRefreshForUsername:username];
 			RFDispatchMainAsync(^{
 				[self verifyAppToken:token showTimelineOnSuccess:NO];
 			});
@@ -560,10 +564,6 @@
 
 - (IBAction) showPreferences:(id)sender
 {
-	if (!self.prefsController) {
-		self.prefsController = [[RFPreferencesController alloc] init];
-	}
-
 	[self.prefsController showWindow:nil];
 }
 
@@ -1020,6 +1020,7 @@
 				[RFSettings setBool:[info[@"is_using_ai"] boolValue] forKey:kIsUsingAI account:a];
 			}
 			if (showTimelineOnSuccess) {
+				[self.prefsController recordAIRefreshForUsername:a.username];
 				[self loadTimelineWithToken:token account:a];
 				if (self.hasPerformedDeferredAccountSetup) {
 					[self setupBookmarks];

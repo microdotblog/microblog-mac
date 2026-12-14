@@ -72,5 +72,7 @@
 @property (strong, nonatomic) RFAccount* selectedAccount;
 
 - (void) showMessage:(NSString *)message;
+- (void) refreshAISettingsIfNeeded;
+- (void) recordAIRefreshForUsername:(NSString *)username;
 
 @end
