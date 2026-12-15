@@ -72,6 +72,7 @@ typedef NSInteger RFSelectedTimelineType;
 - (IBAction) performClose:(id)sender;
 - (IBAction) showFavorites:(id)sender;
 
+- (void) retrySignInForAccount:(RFAccount *)account;
 - (void) showConversationWithPostID:(NSString *)postID;
 - (void) showProfileWithUsername:(NSString *)username;
 - (void) showNotesAndStartNewNote;

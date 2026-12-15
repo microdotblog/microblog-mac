@@ -17,6 +17,7 @@
 #import "RFMacros.h"
 #import "MBMenus.h"
 #import "MBNote.h"
+#import "MBNotesFolder.h"
 #import "SAMKeychain+Helper.h"
 #import "UUDate.h"
 #import "NSString+Extras.h"
@@ -1063,6 +1064,7 @@ static NSString* RFPostNoteKey(void)
 				return;
 			}
 
+			[MBNotesFolder saveText:text forNoteID:note_id];
 			[[NSNotificationCenter defaultCenter] postNotificationName:kRefreshNotesNotification object:self];
 			[self deletePostAtURL:url destinationUID:destinationUID completion:^(NSString* deleteError) {
 				NSString* message = deleteError ? [NSString stringWithFormat:@"Micro.blog could not confirm the original post was deleted.\n\n%@", deleteError] : nil;

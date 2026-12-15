@@ -19,6 +19,12 @@ source = <<~'OBJC'
 	static NSString* destination_uid = @"blog-1";
 	static NSString* key = @"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 	static NSString* encrypted_input;
+	static NSString* exported_text;
+	@interface MBNotesFolder : NSObject
+	@end
+	@implementation MBNotesFolder
+	+ (void) saveText:(NSString *)text forNoteID:(NSNumber *)noteID { NSCAssert([noteID isEqual:@123], @"Export server ID"); exported_text = text; }
+	@end
 	static NSString* alert_title;
 	@interface RFSettings : NSObject
 	+ (NSString *) stringForKey:(NSString *)setting;
@@ -183,6 +189,7 @@ source = <<~'OBJC'
 			NSCAssert(requests.count == 2 && !sConvertingPostToNote, @"Do not delete from a different account");
 			username = @"test-user";
 
+			NSCAssert(!exported_text, @"Do not export unconfirmed conversions or another account's note");
 			for (NSNumber* delete_status in @[@200, @502]) {
 				[requests removeAllObjects];
 				alert_title = nil;
@@ -195,6 +202,7 @@ source = <<~'OBJC'
 				NSCAssert([encrypted_input isEqual:[@"# Post title\n\n" stringByAppendingString:body]], @"Preserve the body under a Markdown heading");
 				destination_uid = @"blog-2";
 				respond(200, saved, nil);
+				NSCAssert([exported_text isEqual:encrypted_input], @"Export the Markdown as soon as the conversion succeeds");
 				RFClient* deletion = requests.lastObject;
 				NSCAssert(requests.count == 3 && [deletion.path isEqual:@"/micropub"] && [deletion.args[@"action"] isEqual:@"delete"], @"Delete only after the verified save");
 				NSCAssert([deletion.args[@"mp-destination"] isEqual:@"blog-1"] && [deletion.args[@"url"] isEqual:post.url], @"Delete only the original post on its original blog");

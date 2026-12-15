@@ -17,6 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (NSString *) databasePath;
 + (BOOL) databaseExists;
++ (void) cacheSavedNote:(MBNote *)note;
 
 - (nullable instancetype) init;
 - (BOOL) createTables;
@@ -28,9 +29,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL) saveNote:(MBNote *)note;
 - (BOOL) saveNotes:(NSArray *)notes;
 - (BOOL) deleteNoteWithID:(NSNumber *)noteID;
-- (BOOL) deleteNotesWithNotebookID:(NSNumber *)notebookID notInNoteIDs:(NSSet *)noteIDs;
+- (NSArray *) deleteNotesWithNotebookID:(NSNumber *)notebookID notInNoteIDs:(NSSet *)noteIDs;
 - (nullable MBNote *) noteWithID:(NSNumber *)noteID;
 - (NSArray *) notesWithNotebookID:(NSNumber *)notebookID;
+
+- (BOOL) saveLocalText:(NSString *)text forNoteID:(NSNumber *)noteID modifiedAt:(NSDate *)modifiedAt;
++ (NSData *) digestForText:(NSString *)text;
+- (nullable NSData *) markdownDigestForNoteID:(NSNumber *)noteID;
+- (BOOL) saveMarkdownDigest:(NSData *)digest forNoteID:(NSNumber *)noteID;
+- (void) removeMarkdownDigestForNoteID:(NSNumber *)noteID;
 
 @end
 

@@ -9,6 +9,7 @@
 #import "RFSettings.h"
 
 #import "RFAccount.h"
+#import "SAMKeychain.h"
 
 @implementation RFSettings
 
@@ -50,6 +51,20 @@
 	else {
 		return [accounts firstObject];
 	}
+}
+
++ (BOOL) saveVerifiedToken:(NSString *)token forUsername:(NSString *)username replacingToken:(NSString *)previousToken
+{
+	// A background verification can rotate the token, but must never undo a newer sign-in or sign-out.
+	if (previousToken) {
+		if (![previousToken isEqualToString:[SAMKeychain passwordForService:@"Micro.blog" account:username]]) {
+			return NO;
+		}
+		if ([token isEqualToString:previousToken]) {
+			return YES;
+		}
+	}
+	return [SAMKeychain setPassword:token forService:@"Micro.blog" account:username];
 }
 
 + (void) addAccount:(RFAccount *)account

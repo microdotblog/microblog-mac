@@ -53,6 +53,7 @@ static NSInteger const kMaxCharsDefault = 300;
 static NSInteger const kMaxCharsBlockquote = 600;
 
 static NSString* const kSaveNotesToFolderPrefKey = @"SaveNotesToFolder";
+static NSString* const kNotesFolderPreferenceChangedNotification = @"MBNotesFolderPreferenceChanged";
 static NSString* const kSaveKeyToCloudPrefKey = @"SaveKeyToCloud";
 static NSString* const kCurrentNotebookIDPrefKey = @"CurrentNotebookID";
 

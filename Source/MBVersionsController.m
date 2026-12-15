@@ -9,6 +9,7 @@
 #import "MBVersionsController.h"
 
 #import "MBNote.h"
+#import "MBNotesDatabase.h"
 #import "MBVersion.h"
 #import "MBVersionCell.h"
 #import "RFClient.h"
@@ -114,6 +115,13 @@
 	[client postWithParams:args completion:^(UUHttpResponse* response) {
 		RFDispatchMainAsync(^{
 			[self.progressSpinner stopAnimation:nil];
+			NSDictionary* result = [response.parsedResponse isKindOfClass:[NSDictionary class]] ? response.parsedResponse : nil;
+			if (!response.httpError && !result[@"error"] && [self.note.noteID isEqual:result[@"id"]] && [s isEqual:result[@"content_text"]]) {
+				MBNote* restored = [self.note copy];
+				restored.text = v.text;
+				restored.updatedAt = [NSDate date];
+				[MBNotesDatabase cacheSavedNote:restored];
+			}
 			[[NSNotificationCenter defaultCenter] postNotificationName:kRefreshNotesNotification object:self];
 			[self.window.sheetParent endSheet:self.window returnCode:NSModalResponseOK];
 		});

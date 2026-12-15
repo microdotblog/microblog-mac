@@ -88,6 +88,7 @@
 		4B32DD1E2E43E11F003313B3 /* MBGoal.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B32DD1D2E43E11F003313B3 /* MBGoal.m */; };
 		4B35A5BC2FBFA58700E5F46C /* FMDB in Frameworks */ = {isa = PBXBuildFile; productRef = 4B35A5BB2FBFA58700E5F46C /* FMDB */; };
 		4B35A5BD2FBFA58700E5F46C /* MBNotesDatabase.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B35A5BF2FBFA58700E5F46C /* MBNotesDatabase.m */; };
+		A1B6B6BD2FBFA58700E5F46C /* MBNotesFolder.m in Sources */ = {isa = PBXBuildFile; fileRef = A1B6B6BF2FBFA58700E5F46C /* MBNotesFolder.m */; };
 		4B36915429A2BA8B00561D9A /* MBCrosspostCell.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B36915329A2BA8B00561D9A /* MBCrosspostCell.m */; };
 		4B36915729A2BAD800561D9A /* CrosspostCell.xib in Resources */ = {isa = PBXBuildFile; fileRef = 4B36915529A2BAD800561D9A /* CrosspostCell.xib */; };
 		4B37737D2C3DC451000495DF /* Info.xib in Resources */ = {isa = PBXBuildFile; fileRef = 4B37737B2C3DC451000495DF /* Info.xib */; };
@@ -465,7 +466,9 @@
 		4B32DD1C2E43E11F003313B3 /* MBGoal.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MBGoal.h; path = Source/MBGoal.h; sourceTree = "<group>"; };
 		4B32DD1D2E43E11F003313B3 /* MBGoal.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MBGoal.m; path = Source/MBGoal.m; sourceTree = "<group>"; };
 		4B35A5BE2FBFA58700E5F46C /* MBNotesDatabase.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MBNotesDatabase.h; path = Source/MBNotesDatabase.h; sourceTree = "<group>"; };
+		A1B6B6BE2FBFA58700E5F46C /* MBNotesFolder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MBNotesFolder.h; path = Source/MBNotesFolder.h; sourceTree = "<group>"; };
 		4B35A5BF2FBFA58700E5F46C /* MBNotesDatabase.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MBNotesDatabase.m; path = Source/MBNotesDatabase.m; sourceTree = "<group>"; };
+		A1B6B6BF2FBFA58700E5F46C /* MBNotesFolder.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MBNotesFolder.m; path = Source/MBNotesFolder.m; sourceTree = "<group>"; };
 		4B36915229A2BA8B00561D9A /* MBCrosspostCell.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MBCrosspostCell.h; path = Source/MBCrosspostCell.h; sourceTree = "<group>"; };
 		4B36915329A2BA8B00561D9A /* MBCrosspostCell.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MBCrosspostCell.m; path = Source/MBCrosspostCell.m; sourceTree = "<group>"; };
 		4B36915629A2BAD800561D9A /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Resources/Base.lproj/CrosspostCell.xib; sourceTree = "<group>"; };
@@ -1161,7 +1164,9 @@
 				C0DE20261003000000000002 /* Source/MBAudioNoteController.m */,
 				4B001CCF2B27944300BBF456 /* MBNotesController.m */,
 				4B35A5BE2FBFA58700E5F46C /* MBNotesDatabase.h */,
+				A1B6B6BE2FBFA58700E5F46C /* MBNotesFolder.h */,
 				4B35A5BF2FBFA58700E5F46C /* MBNotesDatabase.m */,
+				A1B6B6BF2FBFA58700E5F46C /* MBNotesFolder.m */,
 				4B001CD12B27955900BBF456 /* MBNote.h */,
 				4BEB08F12B79348C004082CB /* MBNotebook.h */,
 				4BEB08F22B79348C004082CB /* MBNotebook.m */,
@@ -1733,6 +1738,7 @@
 				4BC1200B2FD21A2400000001 /* MBCategoriesController.m in Sources */,
 				4B1F2A262BC2219C00B52EAC /* MBTimelineWindow.m in Sources */,
 				4B35A5BD2FBFA58700E5F46C /* MBNotesDatabase.m in Sources */,
+				A1B6B6BD2FBFA58700E5F46C /* MBNotesFolder.m in Sources */,
 				4BE23F8F2A70090D00E24718 /* MBHighlightsController.m in Sources */,
 				4B400D05201EC55B00C71AAF /* MMElement.m in Sources */,
 				4BEB08F32B79348C004082CB /* MBNotebook.m in Sources */,

@@ -9,6 +9,8 @@
 #import "MBNotesDatabase.h"
 
 #import "MBNote.h"
+#import "MBNotesFolder.h"
+#import <CommonCrypto/CommonDigest.h>
 
 static NSString* const kNotesTableSQL = @"CREATE TABLE IF NOT EXISTS notes ("
 	"id INTEGER PRIMARY KEY, "
@@ -47,6 +49,16 @@ static NSString* const kNotesUpdatedAtIndexSQL = @"CREATE INDEX IF NOT EXISTS up
 	return [[NSFileManager defaultManager] fileExistsAtPath:[self databasePath]];
 }
 
++ (void) cacheSavedNote:(MBNote *)note
+{
+	MBNotesDatabase* db = [[self alloc] init];
+	if (![db saveNote:note]) {
+		NSLog(@"Could not cache saved note %@.", note.noteID);
+	}
+	[db close];
+	[MBNotesFolder saveText:note.text forNoteID:note.noteID];
+}
+
 - (instancetype) init
 {
 	self = [super initWithPath:[[self class] databasePath]];
@@ -67,7 +79,44 @@ static NSString* const kNotesUpdatedAtIndexSQL = @"CREATE INDEX IF NOT EXISTS up
 		return NO;
 	}
 
-	return YES;
+	return [self executeUpdate:@"CREATE TABLE IF NOT EXISTS note_files (id INTEGER PRIMARY KEY, digest BLOB, is_local INTEGER DEFAULT 0)"];
+}
+
++ (NSData *) digestForText:(NSString *)text
+{
+	NSData* data = [text dataUsingEncoding:NSUTF8StringEncoding];
+	unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+	CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
+	return [NSData dataWithBytes:digest length:sizeof(digest)];
+}
+
+- (BOOL) saveLocalText:(NSString *)text forNoteID:(NSNumber *)noteID modifiedAt:(NSDate *)modifiedAt
+{
+	if (![self beginTransaction]) {
+		return NO;
+	}
+
+	if ([self executeUpdate:@"UPDATE notes SET text = ?, updated_at = ? WHERE id = ?", text, @(modifiedAt.timeIntervalSince1970), noteID] && self.changes == 1 &&
+		[self executeUpdate:@"INSERT OR REPLACE INTO note_files (id, digest, is_local) VALUES (?, ?, 1)", noteID, [MBNotesDatabase digestForText:text]]) {
+		return [self commit];
+	}
+	[self rollback];
+	return NO;
+}
+
+- (NSData *) markdownDigestForNoteID:(NSNumber *)noteID
+{
+	return [self dataForQuery:@"SELECT digest FROM note_files WHERE id = ?", noteID];
+}
+
+- (BOOL) saveMarkdownDigest:(NSData *)digest forNoteID:(NSNumber *)noteID
+{
+	return [self executeUpdate:@"INSERT INTO note_files (id, digest) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET digest = excluded.digest", noteID, digest];
+}
+
+- (void) removeMarkdownDigestForNoteID:(NSNumber *)noteID
+{
+	[self executeUpdate:@"DELETE FROM note_files WHERE id = ?", noteID];
 }
 
 - (NSDictionary *) recordFromNote:(MBNote *)note
@@ -142,6 +191,19 @@ static NSString* const kNotesUpdatedAtIndexSQL = @"CREATE INDEX IF NOT EXISTS up
 
 - (BOOL) saveNote:(MBNote *)note
 {
+	// A successful in-app save supersedes a local-only edit.
+	if (![self beginTransaction]) {
+		return NO;
+	}
+	if ([self replaceNote:note] && [self executeUpdate:@"UPDATE note_files SET is_local = 0 WHERE id = ?", note.noteID]) {
+		return [self commit];
+	}
+	[self rollback];
+	return NO;
+}
+
+- (BOOL) replaceNote:(MBNote *)note
+{
 	if (note.noteID == nil) {
 		return NO;
 	}
@@ -165,16 +227,29 @@ static NSString* const kNotesUpdatedAtIndexSQL = @"CREATE INDEX IF NOT EXISTS up
 {
 	BOOL did_save = YES;
 
-	[self beginTransaction];
+	if (![self beginTransaction]) {
+		return NO;
+	}
 	for (MBNote* note in notes) {
-		if (![self saveNote:note]) {
+		// Refresh server metadata but retain local-only text in both SQLite and the list.
+		FMResultSet* local = [self executeQuery:@"SELECT text, updated_at FROM notes JOIN note_files USING (id) WHERE id = ? AND is_local = 1", note.noteID];
+		if (!local) {
+			did_save = NO;
+			break;
+		}
+		if ([local next]) {
+			note.text = [local stringForColumn:@"text"];
+			note.updatedAt = [self dateFromTimestamp:[local doubleForColumn:@"updated_at"]];
+		}
+		[local close];
+		if (![self replaceNote:note]) {
 			did_save = NO;
 			break;
 		}
 	}
 
 	if (did_save) {
-		[self commit];
+		did_save = [self commit];
 	}
 	else {
 		[self rollback];
@@ -192,10 +267,10 @@ static NSString* const kNotesUpdatedAtIndexSQL = @"CREATE INDEX IF NOT EXISTS up
 	return [self executeUpdate:@"DELETE FROM notes WHERE id = ?", noteID];
 }
 
-- (BOOL) deleteNotesWithNotebookID:(NSNumber *)notebookID notInNoteIDs:(NSSet *)noteIDs
+- (NSArray *) deleteNotesWithNotebookID:(NSNumber *)notebookID notInNoteIDs:(NSSet *)noteIDs
 {
 	if (notebookID == nil) {
-		return NO;
+		return @[];
 	}
 
 	NSMutableArray* note_ids_to_delete = [NSMutableArray array];
@@ -209,11 +284,13 @@ static NSString* const kNotesUpdatedAtIndexSQL = @"CREATE INDEX IF NOT EXISTS up
 	[results close];
 
 	if (note_ids_to_delete.count == 0) {
-		return YES;
+		return @[];
 	}
 
+	if (![self beginTransaction]) {
+		return @[];
+	}
 	BOOL did_delete = YES;
-	[self beginTransaction];
 	for (NSNumber* note_id in note_ids_to_delete) {
 		if (![self deleteNoteWithID:note_id]) {
 			did_delete = NO;
@@ -222,13 +299,13 @@ static NSString* const kNotesUpdatedAtIndexSQL = @"CREATE INDEX IF NOT EXISTS up
 	}
 
 	if (did_delete) {
-		[self commit];
+		did_delete = [self commit];
 	}
 	else {
 		[self rollback];
 	}
 
-	return did_delete;
+	return did_delete ? note_ids_to_delete : @[];
 }
 
 - (MBNote *) noteWithID:(NSNumber *)noteID

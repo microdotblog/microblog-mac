@@ -11,6 +11,7 @@
 #import "MBBook.h"
 #import "MBNotebook.h"
 #import "MBNote.h"
+#import "MBNotesDatabase.h"
 #import "MBBookCoverView.h"
 #import "RFConstants.h"
 #import "RFClient.h"
@@ -82,11 +83,11 @@
 	[self.progressSpinner startAnimation:nil];
 	
 	RFClient* client = [[RFClient alloc] initWithPath:@"/notes"];
-	NSString* s = self.noteTextView.string;
+	NSString* text = [self.noteTextView.string copy];
 	
 	NSString* secret_key = [SAMKeychain passwordForService:@"Micro.blog Notes" account:@""];
 	secret_key = [MBNote cleanKey:secret_key];
-	s = [MBNote encryptText:s withKey:secret_key];
+	NSString* s = [MBNote encryptText:text withKey:secret_key];
 	
 	NSDictionary* args = @{
 		@"text": s,
@@ -97,6 +98,13 @@
 	[client postWithParams:args completion:^(UUHttpResponse* response) {
 		RFDispatchMainAsync(^{
 			[self.progressSpinner stopAnimation:nil];
+			NSDictionary* result = [response.parsedResponse isKindOfClass:[NSDictionary class]] ? response.parsedResponse : nil;
+			NSNumber* note_id = result[@"id"];
+			if (!response.httpError && !result[@"error"] && [note_id isKindOfClass:[NSNumber class]] && note_id.longLongValue > 0 && [s isEqual:result[@"content_text"]]) {
+				MBNote* note = [MBNote noteWithDictionary:result notebookID:self.notebook.notebookID secretKey:secret_key];
+				note.text = text;
+				[MBNotesDatabase cacheSavedNote:note];
+			}
 			[[NSNotificationCenter defaultCenter] postNotificationName:kRefreshNotesNotification object:self];
 			[self.window.sheetParent endSheet:self.window returnCode:NSModalResponseOK];
 		});

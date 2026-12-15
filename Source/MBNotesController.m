@@ -18,8 +18,8 @@
 #import "MBVersionsController.h"
 #import "MBBookCoverView.h"
 #import "MBNotesDatabase.h"
+#import "MBNotesFolder.h"
 #import "RFClient.h"
-#import "RFAccount.h"
 #import "RFSettings.h"
 #import "RFConstants.h"
 #import "RFMacros.h"
@@ -45,6 +45,9 @@ static NSString* const kNotesSettingsType = @"Setting";
 @property (assign, nonatomic) BOOL isUpdatingNotesList;
 @property (strong, nonatomic) NSMutableSet* deletingNoteIDs;
 @property (strong, nonatomic) NSMutableSet* deletedNoteIDs;
+@property (strong, nonatomic) MBNotesFolder* notesFolder;
+@property (copy, nonatomic) NSString* notesUsername;
+@property (strong, nonatomic) NSTimer* syncTimer;
 @property (strong, nonatomic) NSUndoManager* textUndoManager;
 @property (strong, nonatomic) NSMutableSet* audioNoteControllers;
 @property (assign, nonatomic) BOOL isShowingNotesProgress;
@@ -155,6 +158,9 @@ static NSString* const kNotesSettingsType = @"Setting";
 
 - (void) setupNotifications
 {
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(notesFolderPreferenceChanged:) name:kNotesFolderPreferenceChangedNotification object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(notesAccountChanged:) name:kSignOutNotification object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(notesAccountChanged:) name:kSwitchAccountNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(startNewNoteNotification:) name:kNewNoteNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(notesKeyUpdatedNotification:) name:kNotesKeyUpdatedNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshNotesNotification:) name:kRefreshNotesNotification object:nil];
@@ -163,7 +169,15 @@ static NSString* const kNotesSettingsType = @"Setting";
 
 - (void) setupTimer
 {
-	[NSTimer scheduledTimerWithTimeInterval:3.0 target:self selector:@selector(syncFromTimer:) userInfo:nil repeats:YES];
+	__weak MBNotesController* weak_self = self;
+	self.syncTimer = [NSTimer scheduledTimerWithTimeInterval:3.0 repeats:YES block:^(NSTimer* timer) {
+		[weak_self syncFromTimer:timer];
+	}];
+}
+
+- (void) dealloc
+{
+	[_syncTimer invalidate];
 }
 
 - (void) setupDetail
@@ -235,9 +249,7 @@ static NSString* const kNotesSettingsType = @"Setting";
 				}
 			}
 			[self syncFromTimer:nil];
-			[self fetchNotesWithNotebookID:self.currentNotebook.notebookID completion:nil finishedCompletion:^{
-				[self saveNotesToDisk];
-			}];
+			[self fetchNotesWithNotebookID:self.currentNotebook.notebookID completion:nil];
 		}
 		else {
 			self.isFetchingNotes = NO;
@@ -254,6 +266,7 @@ static NSString* const kNotesSettingsType = @"Setting";
 
 	NSMutableArray* new_notebooks = [[NSMutableArray alloc] init];
 	NSInteger request_id = self.notesFetchRequestID;
+	NSString* username = [RFSettings stringForKey:kAccountUsername];
 	
 	RFClient* notebooks_client = [[RFClient alloc] initWithPath:@"/notes/notebooks"];
 	[notebooks_client getWithQueryArguments:@{} completion:^(UUHttpResponse* response) {
@@ -275,10 +288,12 @@ static NSString* const kNotesSettingsType = @"Setting";
 			}
 			
 			RFDispatchMainAsync(^{
-				if (request_id != self.notesFetchRequestID) {
+				if (request_id != self.notesFetchRequestID || ![username isEqualToString:[RFSettings stringForKey:kAccountUsername]]) {
 					return;
 				}
+				self.notesUsername = username;
 				self.notebooks = new_notebooks;
+				[self setupNotesFolder];
 				NSNumber* notebook_id = self.currentNotebook.notebookID ?: [[NSUserDefaults standardUserDefaults] objectForKey:kCurrentNotebookIDPrefKey];
 				self.currentNotebook = new_notebooks.firstObject;
 				for (MBNotebook* nb in new_notebooks) {
@@ -317,11 +332,6 @@ static NSString* const kNotesSettingsType = @"Setting";
 
 - (void) fetchNotesWithNotebookID:(NSNumber *)notebookID completion:(void (^)(void))handler
 {
-	[self fetchNotesWithNotebookID:notebookID completion:handler finishedCompletion:nil];
-}
-
-- (void) fetchNotesWithNotebookID:(NSNumber *)notebookID completion:(void (^)(void))handler finishedCompletion:(void (^)(void))finishedHandler
-{
 	if (self.secretKey == nil) {
 		return;
 	}
@@ -357,7 +367,7 @@ static NSString* const kNotesSettingsType = @"Setting";
 		}
 	};
 
-	[self fetchNotesWithNotebookID:notebookID offset:0 notesArray:cached_notes cachedNoteIDs:cached_note_ids serverNoteIDs:server_note_ids requestID:request_id completion:initial_handler finishedCompletion:finishedHandler];
+	[self fetchNotesWithNotebookID:notebookID offset:0 notesArray:cached_notes cachedNoteIDs:cached_note_ids serverNoteIDs:server_note_ids requestID:request_id completion:initial_handler];
 }
 
 - (NSArray *) cachedNotesWithNotebookID:(NSNumber *)notebookID
@@ -437,8 +447,11 @@ static NSString* const kNotesSettingsType = @"Setting";
 - (void) deleteCachedNotesWithNotebookID:(NSNumber *)notebookID notInNoteIDs:(NSSet *)noteIDs
 {
 	MBNotesDatabase* db = [[MBNotesDatabase alloc] init];
-	[db deleteNotesWithNotebookID:notebookID notInNoteIDs:noteIDs];
+	NSArray* deleted_ids = [db deleteNotesWithNotebookID:notebookID notInNoteIDs:noteIDs];
 	[db close];
+	for (NSNumber* note_id in deleted_ids) {
+		[MBNotesFolder removeFileForNoteID:note_id];
+	}
 }
 
 - (NSArray *) notesArrayByIncludingLocalNotes:(NSArray *)notes forNotebookID:(NSNumber *)notebookID
@@ -556,7 +569,7 @@ static NSString* const kNotesSettingsType = @"Setting";
 	[self updateCurrentNotesForSearch:self.searchField.stringValue preservingSelectedNoteID:selected_id];
 }
 
-- (void) fetchNotesWithNotebookID:(NSNumber *)notebookID offset:(NSInteger)offset notesArray:(NSMutableArray *)array cachedNoteIDs:(NSMutableSet *)cachedNoteIDs serverNoteIDs:(NSMutableSet *)serverNoteIDs requestID:(NSInteger)requestID completion:(void (^)(void))handler finishedCompletion:(void (^)(void))finishedHandler
+- (void) fetchNotesWithNotebookID:(NSNumber *)notebookID offset:(NSInteger)offset notesArray:(NSMutableArray *)array cachedNoteIDs:(NSMutableSet *)cachedNoteIDs serverNoteIDs:(NSMutableSet *)serverNoteIDs requestID:(NSInteger)requestID completion:(void (^)(void))handler
 {
 	if (self.secretKey == nil) {
 		return;
@@ -620,7 +633,9 @@ static NSString* const kNotesSettingsType = @"Setting";
 			NSArray* cache_notes = [new_notes filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(MBNote* note, NSDictionary* bindings) {
 				return [self findNote:note inArray:self.localNotes] == nil;
 			}]];
-			[db saveNotes:cache_notes];
+			if ([db saveNotes:cache_notes]) {
+				[self.notesFolder reconcileNotes:cache_notes];
+			}
 			[db close];
 			
 			for (MBNote* note in new_notes) {
@@ -644,9 +659,6 @@ static NSString* const kNotesSettingsType = @"Setting";
 				if (offset == 0) {
 					[self finishInitialNotesLoadWithCompletion:handler];
 				}
-				if (finishedHandler) {
-					finishedHandler();
-				}
 			}
 			else {
 				if (offset == 0) {
@@ -656,7 +668,7 @@ static NSString* const kNotesSettingsType = @"Setting";
 
 				NSLog(@"Fetching another page of notes, offset: %ld, all cached: %@", (long)offset, all_notes_cached ? @"yes" : @"no");
 				NSInteger new_offset = offset + count;
-				[self fetchNotesWithNotebookID:notebookID offset:new_offset notesArray:array cachedNoteIDs:cachedNoteIDs serverNoteIDs:serverNoteIDs requestID:requestID completion:handler finishedCompletion:finishedHandler];
+				[self fetchNotesWithNotebookID:notebookID offset:new_offset notesArray:array cachedNoteIDs:cachedNoteIDs serverNoteIDs:serverNoteIDs requestID:requestID completion:handler];
 			}
 		});
 	}];
@@ -738,20 +750,87 @@ static NSString* const kNotesSettingsType = @"Setting";
 	[[NSNotificationCenter defaultCenter] postNotificationName:kTimelineDidStopLoading object:self userInfo:@{}];
 }
 
-- (void) saveNotesToDisk
+- (void) setupNotesFolder
 {
-	if (![[NSUserDefaults standardUserDefaults] boolForKey:kSaveNotesToFolderPrefKey]) {
+	if (self.notesFolder || !self.notesUsername || ![[NSUserDefaults standardUserDefaults] boolForKey:kSaveNotesToFolderPrefKey]) {
 		return;
 	}
 
-	NSString* notes_folder = [RFAccount notesFolder];
-	for (MBNote* n in self.allNotes) {
-		// for now we're using note IDs, later need small db to track better filenames
-		if (n.noteID != nil) {
-			NSString* filename = [NSString stringWithFormat:@"%@.md", n.noteID];
-			NSString* path = [notes_folder stringByAppendingPathComponent:filename];
-			[n.text writeToFile:path atomically:NO];
+	__weak MBNotesController* weak_self = self;
+	self.notesFolder = [[MBNotesFolder alloc] initWithChangeHandler:^(NSNumber* noteID) {
+		[weak_self importMarkdownForNoteID:noteID];
+	}];
+}
+
+- (void) notesFolderPreferenceChanged:(NSNotification *)notification
+{
+	self.notesFolder = nil;
+	[self setupNotesFolder];
+	if (self.notesFolder && self.currentNotebook) {
+		[self.notesFolder reconcileNotes:[self cachedNotesWithNotebookID:self.currentNotebook.notebookID]];
+	}
+}
+
+- (void) notesAccountChanged:(NSNotification *)notification
+{
+	self.notesFolder = nil;
+	self.notesUsername = nil;
+	self.notesFetchRequestID++;
+	self.isFetchingNotes = NO;
+}
+
+- (void) importMarkdownForNoteID:(NSNumber *)noteID
+{
+	if (!self.notesFolder || !self.secretKey.length || ![self.notesUsername isEqualToString:[RFSettings stringForKey:kAccountUsername]] ||
+		[self.deletedNoteIDs containsObject:noteID] || [self.deletingNoteIDs containsObject:noteID]) {
+		return;
+	}
+
+	NSString* text = [MBNotesFolder textForNoteID:noteID];
+	if (!text) {
+		return;
+	}
+
+	// The folder and cache are shared across accounts. Only edit a known note in one of this account's notebooks.
+	MBNotesDatabase* db = [[MBNotesDatabase alloc] init];
+	MBNote* cached = [db noteWithID:noteID];
+	if (!cached || ![[self.notebooks valueForKey:@"notebookID"] containsObject:cached.notebookID]) {
+		[db close];
+		return;
+	}
+
+	MBNote* note = [self findNote:cached inArray:self.localNotes] ?: [self findNote:cached inArray:self.allNotes] ?: cached;
+	if ([note.text isEqualToString:text] || [self.editedNotes containsObject:note] || [self.syncingNotes containsObject:note]) {
+		// Do not replace unsaved typing. The next successful export keeps a conflict copy.
+		[db close];
+		return;
+	}
+
+	NSDate* modified = [NSDate date];
+	BOOL saved = [db saveLocalText:text forNoteID:noteID modifiedAt:modified];
+	[db close];
+	if (!saved) {
+		NSLog(@"Could not cache a local Markdown edit for note %@.", noteID);
+		return;
+	}
+
+	// Keep the live object through any outstanding refresh, without scheduling an autosave.
+	note.text = text;
+	note.updatedAt = modified;
+	if (![self.localNotes containsObject:note]) {
+		[self.localNotes addObject:note];
+	}
+
+	if ([self.currentNotebook.notebookID isEqualToNumber:note.notebookID]) {
+		if (note == self.selectedNote) {
+			NSRange selection = self.detailTextView.selectedRange;
+			[self setDetailText:text forNote:note];
+			selection.location = MIN(selection.location, text.length);
+			selection.length = MIN(selection.length, text.length - selection.location);
+			self.detailTextView.selectedRange = selection;
+			[[NSNotificationCenter defaultCenter] postNotificationName:kEditorWindowTextDidChangeNotification object:self];
 		}
+		[self updateCurrentNotesForSearch:self.searchField.stringValue preservingSelectedNoteID:self.selectedNote.noteID];
 	}
 }
 
@@ -895,6 +974,7 @@ static NSString* const kNotesSettingsType = @"Setting";
 	MBNotesDatabase* db = [[MBNotesDatabase alloc] init];
 	[db deleteNoteWithID:noteID];
 	[db close];
+	[MBNotesFolder removeFileForNoteID:noteID];
 
 	NSNumber* selected_id = [self currentSelectedNoteID];
 	if ([selected_id isEqualToNumber:noteID]) {
@@ -998,9 +1078,7 @@ static NSString* const kNotesSettingsType = @"Setting";
 			}
 
 			// Cache only the text this request actually saved, not newer unsent typing.
-			MBNotesDatabase* db = [[MBNotesDatabase alloc] init];
-			[db saveNote:saved_note];
-			[db close];
+			[MBNotesDatabase cacheSavedNote:saved_note];
 			if (is_new_note && [self.currentNotebook.notebookID isEqualToNumber:note.notebookID]) {
 				// The server list may have included this note before its create response arrived.
 				[self updateNotesListWithArray:self.pendingNotesList ?: self.allNotes notebookID:note.notebookID];
@@ -1197,9 +1275,7 @@ static NSString* const kNotesSettingsType = @"Setting";
 
 - (void) didCreateAudioNote:(MBNote *)note
 {
-	MBNotesDatabase* db = [[MBNotesDatabase alloc] init];
-	[db saveNote:note];
-	[db close];
+	[MBNotesDatabase cacheSavedNote:note];
 	if (![self.currentNotebook.notebookID isEqualToNumber:note.notebookID]) {
 		return;
 	}

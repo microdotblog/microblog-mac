@@ -950,10 +950,8 @@
 	[self.timelineController showProfileWithUsername:username];
 }
 
-- (void) loadTimelineWithToken:(NSString *)token account:(RFAccount *)account
+- (void) showTimelineAfterSignIn
 {
-	[SAMKeychain setPassword:token forService:@"Micro.blog" account:account.username];
-	
 	[self.welcomeController close];
 	self.welcomeController = nil;
 	
@@ -979,21 +977,12 @@
 	[client postWithParams:args completion:^(UUHttpResponse* response) {
 		NSInteger status = response.httpResponse.statusCode;
 		BOOL http_success = !response.httpError && (status >= 200) && (status < 300);
-		NSDictionary* payload = [response.parsedResponse isKindOfClass:[NSDictionary class]] ? response.parsedResponse : nil;
-		id error = payload[@"error"];
-		// Only an explicit API rejection should suggest signing out, not a server/network failure.
-		if ((http_success || (status == 401) || (status == 403)) && [error isKindOfClass:[NSString class]] && [error length] > 0) {
-			RFDispatchMainAsync(^{
-				[self showSigninError:error];
-			});
-			return;
-		}
-		NSDictionary* info = http_success ? [RFAccount accountInfoFromVerificationResponse:payload] : nil;
+		NSDictionary* info = http_success ? [RFAccount accountInfoFromVerificationResponse:response.parsedResponse] : nil;
 		if (info == nil) {
-			// Launch-time refresh failures leave the saved account and open timeline alone.
+			// The timeline shows its own sign-in prompt on launch.
 			if (showTimelineOnSuccess) {
 				RFDispatchMainAsync(^{
-					[NSAlert rf_showOneButtonAlert:@"Unable to Verify Account" message:@"Micro.blog could not verify your account right now. Please try again shortly. Your saved account has not been changed." button:@"OK" completionHandler:NULL];
+					[self showSignInError];
 				});
 			}
 			return;
@@ -1002,6 +991,13 @@
 		dispatch_async(dispatch_get_main_queue(), ^{
 			RFAccount* a = [[RFAccount alloc] init];
 			a.username = info[@"username"];
+			NSString* verified_token = [info[@"token"] length] ? info[@"token"] : token;
+			if (![RFSettings saveVerifiedToken:verified_token forUsername:a.username replacingToken:showTimelineOnSuccess ? nil : token]) {
+				if (showTimelineOnSuccess) {
+					[NSAlert rf_showOneButtonAlert:@"Unable to Save Sign-In" message:@"Micro.blog could not save your account in the keychain. Please try signing in again." button:@"OK" completionHandler:NULL];
+				}
+				return;
+			}
 			[RFSettings addAccount:a];
 			NSDictionary* string_settings = @{ @"full_name": kAccountFullName, @"username": kAccountUsername, @"default_site": kAccountDefaultSite, @"email": kAccountEmail, @"gravatar_url": kAccountGravatarURL };
 			for (NSString* key in string_settings) {
@@ -1019,9 +1015,12 @@
 			if (info[@"is_using_ai"] && (showTimelineOnSuccess || ai_request_id == self.prefsController.aiSettingsRequestID)) {
 				[RFSettings setBool:[info[@"is_using_ai"] boolValue] forKey:kIsUsingAI account:a];
 			}
+			if (showTimelineOnSuccess || ![verified_token isEqualToString:token]) {
+				[self.timelineController retrySignInForAccount:a];
+			}
 			if (showTimelineOnSuccess) {
 				[self.prefsController recordAIRefreshForUsername:a.username];
-				[self loadTimelineWithToken:token account:a];
+				[self showTimelineAfterSignIn];
 				if (self.hasPerformedDeferredAccountSetup) {
 					[self setupBookmarks];
 					[self setupTimezone];
@@ -1179,18 +1178,12 @@
 	}
 }
 
-- (void) showSigninError:(NSString *)message
+- (void) showSignInError
 {
-	NSString* title = @"Error Signing In";
-	NSString* msg = @"If your session is no longer active, you may need to sign out of Micro.blog and sign back in.";
-	
-	if (message) {
-		msg = [msg stringByAppendingFormat:@" (%@)", message];
-	}
-
-	[NSAlert rf_showTwoButtonAlert:title message:msg okButton:@"Sign Out" cancelButton:@"Cancel" completionHandler:^(NSModalResponse returnCode) {
-		if (returnCode == 1000) {
-			[self signOut:nil];
+	NSString* msg = @"Micro.blog couldn’t verify your account. You can try again in your browser.";
+	[NSAlert rf_showTwoButtonAlert:@"Unable to Sign In" message:msg okButton:@"Try Again" cancelButton:@"Cancel" completionHandler:^(NSModalResponse returnCode) {
+		if (returnCode == NSAlertFirstButtonReturn) {
+			[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://micro.blog/account/mac"]];
 		}
 	}];
 }

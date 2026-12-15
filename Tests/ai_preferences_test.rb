@@ -11,6 +11,7 @@ def methods_from(root, file, *names)
 end
 
 activation = methods_from(root, 'RFAppDelegate', 'applicationDidBecomeActive')
+save_token = methods_from(root, 'RFSettings', 'saveVerifiedToken')
 interval = File.read(File.join(root, 'Source/RFPreferencesController.m'))[/^static NSTimeInterval const kAISettingsRefreshInterval = .*;$/] or abort 'Missing AI refresh interval'
 prefs = methods_from(root, 'RFPreferencesController', 'setupRobotsGlobalSettings', 'recordAIRefreshForUsername', 'refreshAISettingsIfNeeded',
 	'updateLocalAICheckboxEnabled', 'refreshRobotsGlobalSettingsFromServer', 'aiGlobalCheckboxChecked',
@@ -37,19 +38,26 @@ source = <<~OBJC
 
 	static RFAccount* active;
 	static NSMutableDictionary* saved;
+	static NSMutableDictionary* tokens;
+	@interface SAMKeychain : NSObject
+	@end
+	@implementation SAMKeychain
+	+ (NSString *) passwordForService:(NSString *)service account:(NSString *)username { return tokens[username]; }
+	+ (BOOL) setPassword:(NSString *)password forService:(NSString *)service account:(NSString *)username
+	{
+		tokens[username] = password;
+		return YES;
+	}
+	@end
 	static NSString* const kIsUsingAI = @"IsUsingAI";
 	@interface RFSettings : NSObject
 	@end
 	@implementation RFSettings
+	#{save_token}
 	+ (RFAccount *) defaultAccount { return active; }
 	+ (BOOL) boolForKey:(NSString *)key { return [saved[active.username] boolValue]; }
 	+ (BOOL) boolForKey:(NSString *)key account:(RFAccount *)account { return [saved[account.username] boolValue]; }
 	+ (void) setBool:(BOOL)value forKey:(NSString *)key account:(RFAccount *)account { saved[account.username] = @(value); }
-	@end
-	@interface SAMKeychain : NSObject
-	@end
-	@implementation SAMKeychain
-	+ (NSString *) passwordForService:(NSString *)service account:(NSString *)username { return @"test"; }
 	@end
 	static NSString* alert;
 	@interface NSAlert (Test)
@@ -186,6 +194,7 @@ source = <<~OBJC
 			b.username = @"b";
 			active = a;
 			saved = [@{ @"a": @YES, @"b": @YES } mutableCopy];
+			tokens = [@{ @"a": @"test", @"b": @"other" } mutableCopy];
 			Preferences* p = [Preferences new];
 			p.pendingAISettings = [NSMutableDictionary dictionary];
 			p.lastAIRefreshDates = [NSMutableDictionary dictionary];
@@ -202,7 +211,8 @@ source = <<~OBJC
 			[app applicationDidBecomeActive:nil];
 			[app applicationDidBecomeActive:nil];
 			NSCAssert(verify_count == 1, @"Refresh once after five minutes, even while a request is pending");
-			verify(Response(200, @{ @"username": @"a", @"is_using_ai": @NO }));
+			verify(Response(200, @{ @"username": @"a", @"token": @"rotated", @"is_using_ai": @NO }));
+			NSCAssert([tokens[@"a"] isEqual:@"rotated"] && [tokens[@"b"] isEqual:@"other"], @"Keep the replacement token for this account only");
 			NSCAssert(![saved[@"a"] boolValue], @"Apply a remote change with Preferences closed");
 			active = b;
 			[app applicationDidBecomeActive:nil];
@@ -360,6 +370,10 @@ source = <<~OBJC
 			[editor.summaryTimer fire];
 			poll(Response(200, @{ @"latest": @{ @"summary": @"ready" } }));
 			NSCAssert([editor.summaryTextView.string isEqual:@"ready"] && !editor.summaryTimer, @"Keep normal summary generation working");
+			[p refreshRobotsGlobalSettingsFromServer];
+			tokens[@"a"] = @"signed-in-again";
+			verify(Response(200, @{ @"username": @"a", @"token": @"stale" }));
+			NSCAssert([tokens[@"a"] isEqual:@"signed-in-again"], @"A late background refresh cannot undo a new sign-in");
 			NSLog(@"AI preference checks passed.");
 		}
 		return 0;

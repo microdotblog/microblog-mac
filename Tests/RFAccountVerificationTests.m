@@ -18,7 +18,7 @@ int main(void)
 			NSCAssert([RFAccount accountInfoFromVerificationResponse:response] == nil, @"Reject invalid response: %@", response);
 		}
 		NSDictionary* valid_response = @{
-			@"username": @"test", @"full_name": @"Test User", @"email": @"test@example.com",
+			@"username": @"test", @"token": @"replacement", @"full_name": @"Test User", @"email": @"test@example.com",
 			@"gravatar_url": @"https://example.com/avatar.jpg", @"default_site": @"test.micro.blog",
 			@"has_site": @YES, @"is_premium": @NO, @"is_using_ai": @YES
 		};

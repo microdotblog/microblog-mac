@@ -787,6 +787,27 @@ static BOOL const kReaderWindowEnabled = NO;
 {
 	NSString* username = [notification.userInfo objectForKey:kSwitchAccountUsernameKey];
 	[[NSUserDefaults standardUserDefaults] setObject:username forKey:kCurrentUsername];
+	[self reloadForCurrentAccount];
+}
+
+- (void) retrySignInForAccount:(RFAccount *)account
+{
+	// Verification may replace the token while the initial web sign-in is still loading.
+	// Leave other accounts, native panes, and open editors alone.
+	if ([account.username isEqualToString:self.selectedAccount.username] && self.shouldSignInForTimeline && [self currentWebView] && !self.postController) {
+		[self reloadForCurrentAccount];
+	}
+}
+
+- (void) reloadForCurrentAccount
+{
+	// The server also checks the previous web session when accepting a new token.
+	NSHTTPCookieStorage* storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
+	for (NSHTTPCookie* cookie in [storage cookiesForURL:[NSURL URLWithString:@"https://micro.blog/hybrid/signin"]]) {
+		if ([cookie.name isEqualToString:@"rack.session"]) {
+			[storage deleteCookie:cookie];
+		}
+	}
 
 	[self setupUser];
 	self.shouldSignInForTimeline = YES;
@@ -805,9 +826,7 @@ static BOOL const kReaderWindowEnabled = NO;
 	}
 
 	if (!found) {
-		[self setupUser];
-		self.shouldSignInForTimeline = YES;
-		[self showTimeline:nil];
+		[self reloadForCurrentAccount];
 	}
 
 	// add the arrow if we now have multiple accounts
@@ -2167,6 +2186,25 @@ static BOOL const kReaderWindowEnabled = NO;
 	}
 }
 
+- (void) showSignInRequiredInFrame:(WebFrame *)frame
+{
+	NSString* html = @"<!doctype html><html lang='en'><meta charset='utf-8'>"
+		"<meta name='color-scheme' content='light dark'>"
+		"<style>"
+		"body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 13px/1.5 -apple-system, sans-serif; text-align: center; }"
+		"main { max-width: 300px; padding: 24px; }"
+		"h1 { margin: 0; font-size: 19px; font-weight: 600; }"
+		"p { margin: 6px 0 18px; color: -apple-system-secondary-label; }"
+		"a { display: inline-block; padding: 5px 16px; border-radius: 8px; background: #06c; color: white; text-decoration: none; font-weight: 500; }"
+		"a:active { filter: brightness(0.85); }"
+		"</style><body><main class='container'>"
+		"<h1>Sign-in required</h1>"
+		"<p>This session no longer has access. To reconnect, sign in with the same Micro.blog account in your browser.</p>"
+		"<a href='https://micro.blog/account/mac'>Sign In Again</a>"
+		"</main></body></html>";
+	[frame loadHTMLString:html baseURL:nil];
+}
+
 - (void) webView:(WebView *)webView didCommitLoadForFrame:(WebFrame *)frame
 {
 	if (frame != webView.mainFrame) {
@@ -2179,7 +2217,12 @@ static BOOL const kReaderWindowEnabled = NO;
 	}
 	NSHTTPURLResponse* http_response = (NSHTTPURLResponse *)response;
 	NSInteger status_code = http_response.statusCode;
-	if (status_code != 500 || ![http_response.URL.host isEqualToString:@"micro.blog"]) {
+	if (![http_response.URL.host isEqualToString:@"micro.blog"]) {
+		return;
+	}
+
+	BOOL needs_sign_in = (status_code == 401 || status_code == 403) && [http_response.URL.path hasPrefix:@"/hybrid/"];
+	if (!needs_sign_in && status_code != 500) {
 		return;
 	}
 
@@ -2187,6 +2230,14 @@ static BOOL const kReaderWindowEnabled = NO;
 		self.signInWebView = nil;
 	}
 	[self completeInitialHybridLoad];
+
+	if (needs_sign_in) {
+		if (webView == [self currentWebView]) {
+			self.shouldSignInForTimeline = YES;
+		}
+		[self showSignInRequiredInFrame:frame];
+		return;
+	}
 
 	[frame loadHTMLString:@"" baseURL:nil];
 	if (webView != [self currentWebView]) {

@@ -61,7 +61,8 @@ static NSString* const kServerSchemeAndHostname = @"https://micro.blog";
 
 	[headers setObject:[self userAgentString] forKey:@"User-Agent"];
 
-	if ([self isMicroBlogURL]) {
+	// Verification authenticates the token in the form, which may replace a revoked one.
+	if ([self isMicroBlogURL] && ![self.path isEqualToString:@"/account/verify"]) {
 		NSString* username = [RFSettings stringForKey:kAccountUsername];
 		NSString* token = [SAMKeychain passwordForService:@"Micro.blog" account:username];
 		if (token) {

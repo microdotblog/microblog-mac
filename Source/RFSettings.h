@@ -47,6 +47,7 @@ static NSString* const kIsShowingCrosspostServices = @"IsShowingCrosspostService
 
 + (NSArray *) accounts; // RFAccount
 + (RFAccount *) defaultAccount;
++ (BOOL) saveVerifiedToken:(NSString *)token forUsername:(NSString *)username replacingToken:(NSString *)previousToken;
 + (void) addAccount:(RFAccount *)account;
 + (void) removeAccount:(RFAccount *)account;
 + (void) migrateSettings;

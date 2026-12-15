@@ -423,13 +423,17 @@ static NSTimeInterval const kAISettingsRefreshInterval = 5 * 60;
 			return;
 		}
 		NSDictionary* info = [RFAccount accountInfoFromVerificationResponse:response.parsedResponse];
-		NSNumber* is_using_ai = info[@"is_using_ai"];
-		if (!is_using_ai || ![info[@"username"] isEqualToString:username]) {
+		if (![info[@"username"] isEqualToString:username]) {
 			return;
 		}
 
 		RFDispatchMainAsync(^{
-			if (request_id != self.aiSettingsRequestID || ![username isEqualToString:[RFSettings defaultAccount].username]) {
+			NSString* verified_token = [info[@"token"] length] ? info[@"token"] : token;
+			if (![RFSettings saveVerifiedToken:verified_token forUsername:username replacingToken:token]) {
+				return;
+			}
+			NSNumber* is_using_ai = info[@"is_using_ai"];
+			if (!is_using_ai || request_id != self.aiSettingsRequestID || ![username isEqualToString:[RFSettings defaultAccount].username]) {
 				return;
 			}
 			if (is_using_ai.boolValue != [RFSettings boolForKey:kIsUsingAI account:account]) {
@@ -806,6 +810,7 @@ static NSTimeInterval const kAISettingsRefreshInterval = 5 * 60;
 - (IBAction) folderCheckboxChanged:(id)sender
 {
 	[[NSUserDefaults standardUserDefaults] setBool:([sender state] == NSControlStateValueOn) forKey:kSaveNotesToFolderPrefKey];
+	[[NSNotificationCenter defaultCenter] postNotificationName:kNotesFolderPreferenceChangedNotification object:self];
 }
 
 - (IBAction) cloudCheckboxChanged:(id)sender

@@ -4,9 +4,9 @@
 require 'tmpdir'
 
 controller = File.read(File.expand_path('../Source/MBNotesController.m', __dir__))
-names = %w[updateSelectedNote shareOrUnshare fetchNotes fetchNotebooksWithCompletion reloadRowForNote fetchNotesWithNotebookID cachedNotesWithNotebookID notesByExcludingDeletedNotes noteIDsFromNotes mergeNotes removeNotesFromArray deleteCachedNotesWithNotebookID notesArrayByIncludingLocalNotes currentSelectedNoteID updateCurrentNotesForSearch updateNotesListWithArray deleteNote removeDeletedNoteWithID syncNote syncFromTimer findNote createNewNote startNewNote tableViewSelectionDidChange textDidChange]
+names = %w[importMarkdownForNoteID didCreateAudioNote updateSelectedNote shareOrUnshare fetchNotes fetchNotebooksWithCompletion reloadRowForNote fetchNotesWithNotebookID cachedNotesWithNotebookID notesByExcludingDeletedNotes noteIDsFromNotes mergeNotes removeNotesFromArray deleteCachedNotesWithNotebookID notesArrayByIncludingLocalNotes currentSelectedNoteID updateCurrentNotesForSearch updateNotesListWithArray deleteNote removeDeletedNoteWithID syncNote syncFromTimer findNote createNewNote startNewNote tableViewSelectionDidChange textDidChange]
 methods = controller.scan(/^- \([^\n]+\) (?:#{names.join('|')})\b[^;\n]*\n\{.*?^\}/m)
-abort 'Missing Notes methods' unless methods.count == names.count + 2
+abort 'Missing Notes methods' unless methods.count == names.count + 1
 
 note_source = File.read(File.expand_path('../Source/MBNote.m', __dir__))
 copy_method = note_source[/^- \(id\) copyWithZone:.*?^\}/m]
@@ -40,12 +40,35 @@ source = <<~'OBJC'
 	+ (NSString *) encryptText:(NSString *)text withKey:(NSString *)key { return text; }
 	@end
 
+	static NSString* const kAccountUsername = @"username";
+	static NSString* const kEditorWindowTextDidChangeNotification = @"text";
+	@interface RFSettings : NSObject
+	@end
+	@implementation RFSettings
+	+ (NSString *) stringForKey:(NSString *)key { return @"alice"; }
+	@end
+
+	static NSMutableDictionary* files;
+	@interface MBNotesFolder : NSObject
+	@end
+	@implementation MBNotesFolder
+	+ (NSString *) textForNoteID:(NSNumber *)noteID { return files[noteID]; }
+	+ (void) saveText:(NSString *)text forNoteID:(NSNumber *)noteID { files[noteID] = text; }
+	+ (void) removeFileForNoteID:(NSNumber *)noteID { [files removeObjectForKey:noteID]; }
+	- (void) reconcileNotes:(NSArray *)notes {}
+	@end
+
 	static NSMutableDictionary* cache;
 	static NSMutableSet* cache_writes;
 	@interface MBNotesDatabase : NSObject
 	@end
 	@implementation MBNotesDatabase
 	+ (BOOL) databaseExists { return YES; }
+	+ (void) cacheSavedNote:(MBNote *)note
+	{
+		[[self new] saveNote:note];
+		[MBNotesFolder saveText:note.text forNoteID:note.noteID];
+	}
 	- (NSArray *) notesWithNotebookID:(NSNumber *)notebookID
 	{
 		NSMutableArray* result = [NSMutableArray array];
@@ -60,20 +83,32 @@ source = <<~'OBJC'
 		cache[note.noteID] = [note copy];
 		[cache_writes addObject:note.noteID];
 	}
-	- (void) saveNotes:(NSArray *)notes
+	- (MBNote *) noteWithID:(NSNumber *)noteID { return [cache[noteID] copy]; }
+	- (BOOL) saveLocalText:(NSString *)text forNoteID:(NSNumber *)noteID modifiedAt:(NSDate *)date
+	{
+		MBNote* note = cache[noteID];
+		note.text = text;
+		note.updatedAt = date;
+		return note != nil;
+	}
+	- (BOOL) saveNotes:(NSArray *)notes
 	{
 		for (MBNote* note in notes) {
 			[self saveNote:note];
 		}
+		return YES;
 	}
 	- (void) deleteNoteWithID:(NSNumber *)noteID { [cache removeObjectForKey:noteID]; }
-	- (void) deleteNotesWithNotebookID:(NSNumber *)notebookID notInNoteIDs:(NSSet *)noteIDs
+	- (NSArray *) deleteNotesWithNotebookID:(NSNumber *)notebookID notInNoteIDs:(NSSet *)noteIDs
 	{
+		NSMutableArray* removed = [NSMutableArray array];
 		for (NSNumber* note_id in cache.allKeys) {
 			if ([((MBNote *)cache[note_id]).notebookID isEqual:notebookID] && ![noteIDs containsObject:note_id]) {
 				[self deleteNoteWithID:note_id];
+				[removed addObject:note_id];
 			}
 		}
+		return removed;
 	}
 	- (void) close {}
 	@end
@@ -141,6 +176,7 @@ source = <<~'OBJC'
 	@property (strong) TestControl* menu;
 	@property (copy) NSString* stringValue;
 	@property NSInteger selectedRow;
+	@property NSRange selectedRange;
 	@property BOOL enabled;
 	@property (strong) TestControl* window;
 	@end
@@ -184,6 +220,8 @@ source = <<~'OBJC'
 	@property (strong) MBNote* selectedNote;
 	@property (strong) MBNotebook* currentNotebook;
 	@property (strong) NSArray* notebooks;
+	@property (strong) MBNotesFolder* notesFolder;
+	@property (copy) NSString* notesUsername;
 	@property (strong) NSArray* allNotes;
 	@property (strong) NSArray* currentNotes;
 	@property (strong) TestControl* tableView;
@@ -197,7 +235,7 @@ source = <<~'OBJC'
 	- (void) startNotesProgress {}
 	- (void) stopNotesProgress {}
 	- (void) updateProgressSpinner {}
-	- (void) saveNotesToDisk {}
+	- (void) setupNotesFolder { self.notesFolder = [MBNotesFolder new]; }
 	- (void) updateDetailsColor {}
 	- (void) setDetailText:(NSString *)text forNote:(MBNote *)note { self.detailTextView.stringValue = text; self.editorResets++; }
 	- (void) setDetailBook:(NSString *)isbn title:(NSString *)title {}
@@ -232,6 +270,9 @@ source = <<~'OBJC'
 		TestController* controller = [TestController new];
 		controller.currentNotebook = [MBNotebook new];
 		controller.currentNotebook.notebookID = @3;
+		controller.notebooks = @[controller.currentNotebook];
+		controller.notesUsername = @"alice";
+		[controller setupNotesFolder];
 		controller.secretKey = @"test-key";
 		controller.tableView = [TestControl new];
 		controller.tableView.delegate = controller;
@@ -258,6 +299,7 @@ source = <<~'OBJC'
 		request_details = [NSMutableArray array];
 		cache_writes = [NSMutableSet set];
 		cache = [NSMutableDictionary dictionary];
+		files = [NSMutableDictionary dictionary];
 		alert_title = nil;
 		alert_completion = nil;
 	}
@@ -282,6 +324,7 @@ source = <<~'OBJC'
 			MBNote* deleted = [MBNote noteWithDictionary:deleted_item notebookID:@3 secretKey:nil];
 			MBNote* kept = [MBNote noteWithDictionary:kept_item notebookID:@3 secretKey:nil];
 			cache = [@{ @1: deleted, @2: kept } mutableCopy];
+			files[@1] = deleted.text;
 			TestController* controller = newController();
 			controller.searchField.stringValue = @"search";
 			controller.selectedNote = kept;
@@ -297,7 +340,7 @@ source = <<~'OBJC'
 			NSError* lost_connection = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorNetworkConnectionLost userInfo:nil];
 			respond(2, nil, lost_connection);
 			applyResponses();
-			NSCAssert(cache[@1] && [controller.syncingNotes containsObject:deleted] && controller.currentNotes.count == 2, @"A failed delete keeps the note and its edit");
+			NSCAssert(files[@1] && cache[@1] && [controller.syncingNotes containsObject:deleted] && controller.currentNotes.count == 2, @"A failed delete keeps the note and its edit");
 			NSCAssert([alert_title isEqual:@"Error Deleting Note"], @"Report a failed delete");
 
 			[controller deleteNote:deleted];
@@ -306,7 +349,7 @@ source = <<~'OBJC'
 			respond(0, stale_page, nil);
 			respond(1, @{ @"id": @1 }, nil);
 			applyResponses();
-			NSCAssert(!cache[@1] && cache[@2], @"A late page and autosave must not restore a confirmed deletion");
+			NSCAssert(!files[@1] && !cache[@1] && cache[@2], @"A late page and autosave must not restore a confirmed deletion");
 			NSCAssert(controller.editedNotes.count == 1 && [controller.editedNotes containsObject:kept], @"Discard only the deleted note's queued edits");
 			NSCAssert(controller.currentNotes.count == 1 && [controller.selectedNote.noteID isEqual:kept.noteID], @"Keep the search and unrelated selection");
 			NSCAssert(requests.count == 5, @"Refresh after the confirmed deletion");
@@ -357,7 +400,7 @@ source = <<~'OBJC'
 			respond(1, @{ @"id": @100 }, nil);
 			applyResponses();
 			NSCAssert(requests.count == 4 && [arguments(3)[@"id"] isEqual:@100] && [arguments(3)[@"text"] isEqual:first.text], @"Typing follows creation as an update to its assigned ID");
-			NSCAssert([((MBNote *)cache[@100]).text isEqual:@"Typing while notebooks still load"], @"Do not cache typing that has not been acknowledged yet");
+			NSCAssert([files[@100] isEqual:@"Typing while notebooks still load"] && [((MBNote *)cache[@100]).text isEqual:@"Typing while notebooks still load"], @"Do not cache typing that has not been acknowledged yet");
 			editText(controller, @"Latest typing while the first update is in flight");
 			[controller fetchNotesWithNotebookID:@3 completion:nil];
 			NSCAssert(controller.selectedNote == first && controller.editorResets == resets, @"Cache loading cannot replace a live edit with its saved snapshot");
@@ -523,6 +566,56 @@ source = <<~'OBJC'
 			respond(0, @{ @"items": page }, nil);
 			applyResponses();
 			NSCAssert(controller.currentNotes.count == 1 && controller.selectedNote == first && cache.count == 0, @"An obsolete request cannot change the list or cache");
+			reset();
+			controller = newController();
+			[controller startNewNote];
+			first = controller.selectedNote;
+			respond(0, @{ @"id": @601 }, nil);
+			applyResponses();
+			NSCAssert([files[@601] isEqual:@""], @"Save a file as soon as the new note has an ID");
+			editText(controller, @"Written inside the app");
+			[controller syncFromTimer:nil];
+			files[@601] = @"While saving";
+			[controller importMarkdownForNoteID:@601];
+			NSCAssert([first.text isEqual:@"Written inside the app"], @"Protect an in-flight save from a conflicting edit");
+			respond(1, @{ @"id": @601 }, nil);
+			applyResponses();
+			NSCAssert([files[@601] isEqual:first.text], @"Export the acknowledged text before a refresh");
+			[controller fetchNotesWithNotebookID:@3 completion:nil];
+			first = controller.selectedNote;
+			controller.detailTextView.selectedRange = NSMakeRange(18, 1);
+			files[@601] = @"External";
+			[controller importMarkdownForNoteID:@601];
+			resets = controller.editorResets;
+			[controller importMarkdownForNoteID:@601];
+			[controller syncFromTimer:nil];
+			respond(2, @{ @"items": @[@{ @"id": @601, @"text": @"Older" }] }, nil);
+			applyResponses();
+			NSCAssert([first.text isEqual:@"External"] && [((MBNote *)cache[@601]).text isEqual:first.text], @"Update the live object and SQLite cache through a stale GET");
+			NSCAssert([controller.detailTextView.string isEqual:first.text] && controller.detailTextView.selectedRange.location == first.text.length && controller.editorResets == resets, @"Update the editor once with a valid selection");
+			NSCAssert(requests.count == 3 && !controller.editedNotes.count, @"No POST for external changes");
+			[controller runSearch:@"external"];
+			controller.searchField.stringValue = @"external";
+			files[@601] = @"";
+			[controller importMarkdownForNoteID:@601];
+			NSCAssert(!controller.currentNotes.count && !controller.selectedNote && !first.text.length, @"Reapply the search even for empty edits");
+			files[@602] = @"Unknown";
+			[controller importMarkdownForNoteID:@602];
+			NSCAssert(!cache[@602], @"A new file cannot create a note");
+			MBNote* audio = [MBNote noteWithDictionary:@{ @"id": @603, @"text": @"Transcript" } notebookID:@4 secretKey:nil];
+			[controller didCreateAudioNote:audio];
+			NSCAssert([files[@603] isEqual:audio.text], @"Save the transcript even after switching notebooks");
+			files[@603] = @"A different account";
+			[controller importMarkdownForNoteID:@603];
+			NSCAssert([((MBNote *)cache[@603]).text isEqual:audio.text], @"Ignore files outside the active account");
+			controller.notebooks = @[controller.currentNotebook, [MBNotebook new]];
+			[(MBNotebook *)controller.notebooks.lastObject setNotebookID:@4];
+			[controller importMarkdownForNoteID:@603];
+			NSCAssert([((MBNote *)cache[@603]).text isEqual:files[@603]] && controller.currentNotes.count == 0, @"Cache other notebooks without changing the selection");
+			[controller syncFromTimer:nil];
+			NSCAssert(requests.count == 3, @"External text stays local");
+			[controller deleteCachedNotesWithNotebookID:@4 notInNoteIDs:[NSSet set]];
+			NSCAssert(!files[@603] && files[@601], @"Prune the deleted note's Markdown only");
 			NSLog(@"Notes sync and deletion tests passed.");
 		}
 		return 0;
