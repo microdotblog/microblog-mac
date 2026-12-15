@@ -20,7 +20,7 @@ int main(void)
 		NSDictionary* valid_response = @{
 			@"username": @"test", @"token": @"replacement", @"full_name": @"Test User", @"email": @"test@example.com",
 			@"gravatar_url": @"https://example.com/avatar.jpg", @"default_site": @"test.micro.blog",
-			@"has_site": @YES, @"is_premium": @NO, @"is_using_ai": @YES
+			@"has_site": @YES, @"is_premium": @NO, @"is_using_ai": @YES, @"is_crossposting_reset": @YES
 		};
 		NSCAssert([[RFAccount accountInfoFromVerificationResponse:valid_response] isEqual:valid_response], @"Preserve valid account values, including false flags");
 		NSDictionary* minimal_response = @{ @"username": @"test" };

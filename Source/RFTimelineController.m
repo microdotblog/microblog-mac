@@ -76,6 +76,8 @@ static BOOL const kReaderWindowEnabled = NO;
 @property (strong, nonatomic) NSView* timelineLayoutView;
 @property (strong, nonatomic) NSVisualEffectView* toolbarScrimView;
 @property (strong, nonatomic) MBMessageBox* messageBox;
+@property (strong, nonatomic) MBMessageBox* crosspostingBanner;
+@property (strong, nonatomic) NSLayoutConstraint* overlayTopConstraint;
 @property (strong, nonatomic) NSLayoutConstraint* statusBubbleHeightConstraint;
 @property (strong, nonatomic) NSLayoutConstraint* statusProgressDetailTopConstraint;
 @property (strong, nonatomic) NSLayoutConstraint* statusProgressCompactTopConstraint;
@@ -546,6 +548,7 @@ static BOOL const kReaderWindowEnabled = NO;
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(checkTimelineNotification:) name:kCheckTimelineNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(switchAccountNotification:) name:kSwitchAccountNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshAccountsNotification:) name:kRefreshAccountsNotification object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(hideCrosspostingBanner:) name:kSignOutNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(darkModeAppearanceDidChangeNotification:) name:kDarkModeAppearanceDidChangeNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(openBookshelfNotification:) name:kOpenBookshelfNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appDidBecomeActiveNotification:) name:NSApplicationDidBecomeActiveNotification object:nil];
@@ -829,6 +832,8 @@ static BOOL const kReaderWindowEnabled = NO;
 		[self reloadForCurrentAccount];
 	}
 
+	[self updateCrosspostingBanner];
+
 	// add the arrow if we now have multiple accounts
 	self.switchAccountView.hidden = ([RFSettings accounts].count <= 1);
 	[self updateToolbarForSidebarSelection];
@@ -925,6 +930,7 @@ static BOOL const kReaderWindowEnabled = NO;
 		self.signInWebView = controller.webView;
 	}
 	[self showRootController:controller];
+	[self updateCrosspostingBanner];
 
 	[self selectSidebarRow:kSelectionTimeline];
 	[self startLoadingSidebarRow:kSelectionTimeline];
@@ -1390,6 +1396,7 @@ static BOOL const kReaderWindowEnabled = NO;
 	[self popToRootViewController];
 
 	[self hideMessageField];
+	[self hideCrosspostingBanner:nil];
 	[self updateToolbarScrimVisibility];
 
 	if (self.rootController) {
@@ -1407,6 +1414,7 @@ static BOOL const kReaderWindowEnabled = NO;
 
 	self.overlayLeftConstraint = nil;
 	self.overlayRightConstraint = nil;
+	self.overlayTopConstraint = nil;
 
 	[self performClose:nil];
 }
@@ -1621,6 +1629,7 @@ static BOOL const kReaderWindowEnabled = NO;
 	if ((lastView == self.containerView) && ![self shouldExtendContentUnderToolbar]) {
 		top_constraint = [addingView.topAnchor constraintEqualToAnchor:self.contentWrapperView.safeAreaLayoutGuide.topAnchor];
 	}
+	self.overlayTopConstraint = top_constraint;
 	top_constraint.priority = NSLayoutPriorityDefaultHigh;
 	top_constraint.active = YES;
 
@@ -2051,6 +2060,68 @@ static BOOL const kReaderWindowEnabled = NO;
 		self.statusBubble.alphaValue = 0.0;
 		self.statusBubble.hidden = YES;
 	}
+}
+
+- (void) updateCrosspostingBanner
+{
+	if (self.selectedTimeline != kSelectionTimeline || !self.rootController || ![RFSettings boolForKey:kIsCrosspostingReset]) {
+		[self hideCrosspostingBanner:nil];
+		return;
+	}
+	if (self.crosspostingBanner) {
+		return;
+	}
+
+	MBMessageBox* banner = [[MBMessageBox alloc] initWithFrame:NSZeroRect];
+	banner.translatesAutoresizingMaskIntoConstraints = NO;
+	banner.boxType = NSBoxCustom;
+	banner.titlePosition = NSNoTitle;
+	banner.contentViewMargins = NSZeroSize;
+	self.crosspostingBanner = banner;
+	[self.containerView addSubview:banner positioned:NSWindowAbove relativeTo:self.rootController.view];
+
+	NSTextField* message = [NSTextField wrappingLabelWithString:@"Cross-posting has been reset and will need to be reauthorized."];
+	message.translatesAutoresizingMaskIntoConstraints = NO;
+	message.textColor = [NSColor colorNamed:@"color_notification_text"];
+	[banner.contentView addSubview:message];
+
+	NSButton* button = [NSButton buttonWithTitle:@"Show Cross-posting" target:self action:@selector(showCrossposting:)];
+	button.translatesAutoresizingMaskIntoConstraints = NO;
+	[button setContentCompressionResistancePriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+	[banner.contentView addSubview:button];
+
+	// Keep the banner below both the toolbar and the optional new-posts notice.
+	NSView* timeline = self.rootController.view;
+	NSLayoutYAxisAnchor* safe_top = self.contentWrapperView.safeAreaLayoutGuide.topAnchor;
+	NSLayoutConstraint* preferred_top = [banner.topAnchor constraintEqualToAnchor:safe_top];
+	preferred_top.priority = NSLayoutPriorityDefaultLow;
+	self.overlayTopConstraint.active = NO;
+	[NSLayoutConstraint activateConstraints:@[
+		[banner.leadingAnchor constraintEqualToAnchor:timeline.leadingAnchor],
+		[banner.trailingAnchor constraintEqualToAnchor:timeline.trailingAnchor],
+		[banner.topAnchor constraintGreaterThanOrEqualToAnchor:safe_top],
+		[banner.topAnchor constraintGreaterThanOrEqualToAnchor:self.timelineLayoutView.topAnchor],
+		preferred_top,
+		[banner.bottomAnchor constraintEqualToAnchor:timeline.topAnchor],
+		[message.leadingAnchor constraintEqualToAnchor:banner.leadingAnchor constant:16],
+		[message.trailingAnchor constraintEqualToAnchor:button.leadingAnchor constant:-12],
+		[message.topAnchor constraintEqualToAnchor:banner.topAnchor constant:12],
+		[message.bottomAnchor constraintEqualToAnchor:banner.bottomAnchor constant:-12],
+		[button.trailingAnchor constraintEqualToAnchor:banner.trailingAnchor constant:-16],
+		[button.centerYAnchor constraintEqualToAnchor:banner.centerYAnchor]
+	]];
+}
+
+- (void) hideCrosspostingBanner:(id)sender
+{
+	[self.crosspostingBanner removeFromSuperview];
+	self.crosspostingBanner = nil;
+	self.overlayTopConstraint.active = YES;
+}
+
+- (void) showCrossposting:(id)sender
+{
+	[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://micro.blog/account/crossposting"]];
 }
 
 - (void) showMessageField:(NSString *)message

@@ -92,11 +92,14 @@
 - (void) applicationDidBecomeActive:(NSNotification *)notification
 {
 	[self showMainWindow:nil];
-	[self.prefsController refreshAISettingsIfNeeded];
+	// Launch already verifies the account, including any cross-posting reset.
 	if (!self.hasCompletedInitialActivation) {
 		self.hasCompletedInitialActivation = YES;
+		return;
 	}
-	else if (self.hasPerformedDeferredAccountSetup) {
+
+	[self.prefsController refreshAccountSettingsIfNeeded];
+	if (self.hasPerformedDeferredAccountSetup) {
 		[self setupBookmarks];
 		[self.statsController sendStats];
 	}
@@ -714,6 +717,7 @@
 
 		[RFSettings removeObjectForKey:kHasSnippetsBlog account:a];
 		[RFSettings removeObjectForKey:kIsPremium account:a];
+		[RFSettings removeObjectForKey:kIsCrosspostingReset account:a];
 
 		[RFSettings removeObjectForKey:kExternalBlogUsername account:a];
 		[RFSettings removeObjectForKey:kExternalBlogApp account:a];
@@ -1011,9 +1015,13 @@
 					[RFSettings setBool:[info[key] boolValue] forKey:boolean_settings[key] account:a];
 				}
 			}
-			// A newer AI request in Preferences takes precedence over launch verification.
-			if (info[@"is_using_ai"] && (showTimelineOnSuccess || ai_request_id == self.prefsController.aiSettingsRequestID)) {
-				[RFSettings setBool:[info[@"is_using_ai"] boolValue] forKey:kIsUsingAI account:a];
+			// A newer request in Preferences takes precedence over launch verification.
+			if (showTimelineOnSuccess || ai_request_id == self.prefsController.aiSettingsRequestID) {
+				if (info[@"is_using_ai"]) {
+					[RFSettings setBool:[info[@"is_using_ai"] boolValue] forKey:kIsUsingAI account:a];
+				}
+				// The server omits the flag once any service is reauthorized.
+				[RFSettings setBool:[info[@"is_crossposting_reset"] boolValue] forKey:kIsCrosspostingReset account:a];
 			}
 			if (showTimelineOnSuccess || ![verified_token isEqualToString:token]) {
 				[self.timelineController retrySignInForAccount:a];

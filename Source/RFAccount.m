@@ -25,7 +25,7 @@
 	}
 	NSMutableDictionary* info = [NSMutableDictionary dictionaryWithObject:username forKey:@"username"];
 	NSArray* string_keys = @[ @"full_name", @"email", @"gravatar_url", @"default_site", @"token" ];
-	NSArray* boolean_keys = @[ @"has_site", @"is_premium", @"is_using_ai" ];
+	NSArray* boolean_keys = @[ @"has_site", @"is_premium", @"is_using_ai", @"is_crossposting_reset" ];
 	for (NSString* key in [string_keys arrayByAddingObjectsFromArray:boolean_keys]) {
 		id value = response[key];
 		// Omitted or null optional fields must not overwrite existing account settings.

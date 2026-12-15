@@ -131,6 +131,7 @@ static NSTimeInterval const kAISettingsRefreshInterval = 5 * 60;
 	if (self) {
 		self.pendingAISettings = [NSMutableDictionary dictionary];
 		self.lastAIRefreshDates = [NSMutableDictionary dictionary];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(switchAccountNotification:) name:kSwitchAccountNotification object:nil];
 	}
 	
 	return self;
@@ -193,10 +194,14 @@ static NSTimeInterval const kAISettingsRefreshInterval = 5 * 60;
 {
 	// Let the timeline finish switching the default account first.
 	RFDispatchMainAsync(^{
-		[self setupRobotsGlobalSettings];
-		if (self.window.isVisible && !self.robotsPane.hidden) {
-			[self refreshRobotsGlobalSettingsFromServer];
+		if (self.isWindowLoaded) {
+			[self setupRobotsGlobalSettings];
+			if (self.window.isVisible && !self.robotsPane.hidden) {
+				[self refreshAccountSettingsFromServer];
+				return;
+			}
 		}
+		[self refreshAccountSettingsIfNeeded];
 	});
 }
 
@@ -280,7 +285,6 @@ static NSTimeInterval const kAISettingsRefreshInterval = 5 * 60;
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appDidBecomeActiveNotification:) name:NSApplicationDidBecomeActiveNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(removeAccountNotification:) name:kRemoveAccountNotification object:self.accountsCollectionView];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshAccountsNotification:) name:kRefreshAccountsNotification object:nil];
-	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(switchAccountNotification:) name:kSwitchAccountNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(backupDidUpdateNotification:) name:kBackupDidUpdateNotification object:nil];
 }
 
@@ -382,7 +386,7 @@ static NSTimeInterval const kAISettingsRefreshInterval = 5 * 60;
 	self.lastAIRefreshDates[username] = [NSDate date];
 }
 
-- (void) refreshAISettingsIfNeeded
+- (void) refreshAccountSettingsIfNeeded
 {
 	NSString* username = [RFSettings defaultAccount].username;
 	if (username.length == 0) {
@@ -390,14 +394,15 @@ static NSTimeInterval const kAISettingsRefreshInterval = 5 * 60;
 	}
 
 	NSDate* last_refresh = self.lastAIRefreshDates[username];
-	if (last_refresh && -last_refresh.timeIntervalSinceNow < kAISettingsRefreshInterval) {
+	// Returning from the browser may have resolved a cross-posting reset.
+	if (last_refresh && -last_refresh.timeIntervalSinceNow < kAISettingsRefreshInterval && ![RFSettings boolForKey:kIsCrosspostingReset]) {
 		return;
 	}
 
-	[self refreshRobotsGlobalSettingsFromServer];
+	[self refreshAccountSettingsFromServer];
 }
 
-- (void) refreshRobotsGlobalSettingsFromServer
+- (void) refreshAccountSettingsFromServer
 {
 	RFAccount* account = [RFSettings defaultAccount];
 	NSString* username = account.username;
@@ -432,12 +437,21 @@ static NSTimeInterval const kAISettingsRefreshInterval = 5 * 60;
 			if (![RFSettings saveVerifiedToken:verified_token forUsername:username replacingToken:token]) {
 				return;
 			}
-			NSNumber* is_using_ai = info[@"is_using_ai"];
-			if (!is_using_ai || request_id != self.aiSettingsRequestID || ![username isEqualToString:[RFSettings defaultAccount].username]) {
+			if (request_id != self.aiSettingsRequestID || ![username isEqualToString:[RFSettings defaultAccount].username]) {
 				return;
 			}
-			if (is_using_ai.boolValue != [RFSettings boolForKey:kIsUsingAI account:account]) {
+
+			NSNumber* is_using_ai = info[@"is_using_ai"];
+			BOOL ai_changed = is_using_ai && is_using_ai.boolValue != [RFSettings boolForKey:kIsUsingAI account:account];
+			BOOL reset = [info[@"is_crossposting_reset"] boolValue];
+			BOOL reset_changed = reset != [RFSettings boolForKey:kIsCrosspostingReset account:account];
+			if (ai_changed) {
 				[RFSettings setBool:is_using_ai.boolValue forKey:kIsUsingAI account:account];
+			}
+			if (reset_changed) {
+				[RFSettings setBool:reset forKey:kIsCrosspostingReset account:account];
+			}
+			if (ai_changed || reset_changed) {
 				[[NSNotificationCenter defaultCenter] postNotificationName:kRefreshAccountsNotification object:self];
 			}
 		});
@@ -804,7 +818,7 @@ static NSTimeInterval const kAISettingsRefreshInterval = 5 * 60;
 	[self.robotsPane setFrameOrigin:NSMakePoint(0, 0)];
 	self.robotsPane.hidden = NO;
 	[self updateRobotsSettingsIfAllowed];
-	[self refreshRobotsGlobalSettingsFromServer];
+	[self refreshAccountSettingsFromServer];
 }
 
 - (IBAction) folderCheckboxChanged:(id)sender
@@ -902,7 +916,7 @@ static NSTimeInterval const kAISettingsRefreshInterval = 5 * 60;
 
 			if (is_current) {
 				[self setupRobotsGlobalSettings];
-				[self refreshRobotsGlobalSettingsFromServer];
+				[self refreshAccountSettingsFromServer];
 			}
 			NSString* message = [error isKindOfClass:[NSString class]] ? error : nil;
 			if (message.length == 0 && response.httpError && (status < 200 || status >= 300)) {

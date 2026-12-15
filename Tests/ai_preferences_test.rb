@@ -13,8 +13,8 @@ end
 activation = methods_from(root, 'RFAppDelegate', 'applicationDidBecomeActive')
 save_token = methods_from(root, 'RFSettings', 'saveVerifiedToken')
 interval = File.read(File.join(root, 'Source/RFPreferencesController.m'))[/^static NSTimeInterval const kAISettingsRefreshInterval = .*;$/] or abort 'Missing AI refresh interval'
-prefs = methods_from(root, 'RFPreferencesController', 'setupRobotsGlobalSettings', 'recordAIRefreshForUsername', 'refreshAISettingsIfNeeded',
-	'updateLocalAICheckboxEnabled', 'refreshRobotsGlobalSettingsFromServer', 'aiGlobalCheckboxChecked',
+prefs = methods_from(root, 'RFPreferencesController', 'setupRobotsGlobalSettings', 'recordAIRefreshForUsername', 'refreshAccountSettingsIfNeeded',
+	'updateLocalAICheckboxEnabled', 'refreshAccountSettingsFromServer', 'aiGlobalCheckboxChecked',
 	'aiCheckboxChecked', 'robotsDownloadDidFinishWithSuccess')
 local = methods_from(root, 'MBRobotsModel', 'isLocalModelEnabled')
 bookmark = methods_from(root, 'RFBookmarkController', 'canSummarizeBookmark')
@@ -50,14 +50,17 @@ source = <<~OBJC
 	}
 	@end
 	static NSString* const kIsUsingAI = @"IsUsingAI";
+	static NSString* const kIsCrosspostingReset = @"IsCrosspostingReset";
+	static NSMutableDictionary* resets;
 	@interface RFSettings : NSObject
 	@end
 	@implementation RFSettings
 	#{save_token}
 	+ (RFAccount *) defaultAccount { return active; }
-	+ (BOOL) boolForKey:(NSString *)key { return [saved[active.username] boolValue]; }
-	+ (BOOL) boolForKey:(NSString *)key account:(RFAccount *)account { return [saved[account.username] boolValue]; }
-	+ (void) setBool:(BOOL)value forKey:(NSString *)key account:(RFAccount *)account { saved[account.username] = @(value); }
+	+ (NSMutableDictionary *) valuesForKey:(NSString *)key { return [key isEqual:kIsCrosspostingReset] ? resets : saved; }
+	+ (BOOL) boolForKey:(NSString *)key { return [self boolForKey:key account:active]; }
+	+ (BOOL) boolForKey:(NSString *)key account:(RFAccount *)account { return [[self valuesForKey:key][account.username] boolValue]; }
+	+ (void) setBool:(BOOL)value forKey:(NSString *)key account:(RFAccount *)account { [self valuesForKey:key][account.username] = @(value); }
 	@end
 	static NSString* alert;
 	@interface NSAlert (Test)
@@ -194,6 +197,7 @@ source = <<~OBJC
 			b.username = @"b";
 			active = a;
 			saved = [@{ @"a": @YES, @"b": @YES } mutableCopy];
+			resets = [NSMutableDictionary dictionary];
 			tokens = [@{ @"a": @"test", @"b": @"other" } mutableCopy];
 			Preferences* p = [Preferences new];
 			p.pendingAISettings = [NSMutableDictionary dictionary];
@@ -224,7 +228,7 @@ source = <<~OBJC
 			active = a;
 			[app applicationDidBecomeActive:nil];
 			NSCAssert(verify_count == 2, @"Throttle failures and account switches, and skip signed-out activations");
-			[p refreshRobotsGlobalSettingsFromServer];
+			[p refreshAccountSettingsFromServer];
 			NSCAssert(verify_count == 3, @"A manual refresh bypasses the foreground throttle");
 			verify(Response(200, @{ @"username": @"a", @"is_using_ai": @YES }));
 
@@ -243,7 +247,7 @@ source = <<~OBJC
 			installed = YES;
 			[p setupRobotsGlobalSettings];
 			NSCAssert(p.robotsCheckbox.enabled && p.robotsCheckbox.state && [p canSummarizeBookmark], @"Both AI preferences are on");
-			[p refreshRobotsGlobalSettingsFromServer];
+			[p refreshAccountSettingsFromServer];
 			UUHttpSessionResponseHandler old_verify = verify;
 			[app applicationDidBecomeActive:nil];
 			NSCAssert(verify == old_verify, @"Opening the AI pane already refreshed the setting");
@@ -253,7 +257,7 @@ source = <<~OBJC
 			p.lastAIRefreshDates[a.username] = [NSDate dateWithTimeIntervalSinceNow:-300];
 			[app applicationDidBecomeActive:nil];
 			NSCAssert(verify == old_verify, @"An activation cannot start verification during a save");
-			[p refreshRobotsGlobalSettingsFromServer];
+			[p refreshAccountSettingsFromServer];
 			NSCAssert(verify == old_verify && !box.enabled && !box.state && p.robotsGlobalSpinner.animating, @"Keep pending state through refresh");
 			NSCAssert(!p.robotsCheckbox.enabled, @"Lock local AI while saving the global setting");
 			NSCAssert([saved[@"a"] boolValue] && changes == 0, @"Wait for server confirmation");
@@ -284,7 +288,7 @@ source = <<~OBJC
 			}
 			verify(Response(200, @{ @"username": @"b", @"is_using_ai": @YES }));
 			NSCAssert(!box.state && changes == 1, @"Ignore a response for another user");
-			[p refreshRobotsGlobalSettingsFromServer];
+			[p refreshAccountSettingsFromServer];
 			active = b;
 			[p setupRobotsGlobalSettings];
 			NSCAssert(p.robotsCheckbox.enabled && p.robotsCheckbox.state && [p canSummarizeBookmark], @"Use the active account's global preference");
@@ -299,7 +303,7 @@ source = <<~OBJC
 
 			alert = nil;
 			NSCAssert(!p.robotsCheckbox.enabled && ![p canSummarizeBookmark], @"Switching back restores the opt-out");
-			[p refreshRobotsGlobalSettingsFromServer];
+			[p refreshAccountSettingsFromServer];
 			verify(Response(200, @{ @"username": @"a", @"is_using_ai": @YES }));
 			NSCAssert(p.robotsCheckbox.enabled && p.robotsCheckbox.state && [p canSummarizeBookmark], @"Re-enabling global AI restores the local preference");
 			enabled = NO;
@@ -333,7 +337,7 @@ source = <<~OBJC
 			NSCAssert(download.isDownloading && ![download valueForKey:@"currentError"] && ![[download valueForKey:@"currentReceivedBytes"] longLongValue], @"Old callbacks must not affect the retry");
 			p.robotsController = download;
 			p.robotsCheckbox.state = NSControlStateValueOn;
-			[p refreshRobotsGlobalSettingsFromServer];
+			[p refreshAccountSettingsFromServer];
 			verify(Response(200, @{ @"username": @"a", @"is_using_ai": @NO }));
 			NSCAssert(!download.isDownloading && !p.robotsCheckbox.enabled && !p.robotsCheckbox.state, @"Remote opt-out cancels the download");
 			[p robotsDownloadDidFinishWithSuccess:YES cancelled:NO error:nil];
@@ -361,7 +365,7 @@ source = <<~OBJC
 			save(Response(200, @{}));
 			poll(Response(200, @{ @"latest": @{ @"summary": @"stale" } }));
 			NSCAssert(editor.generateSummaryButton.hidden && !editor.summaryProgress.animating && !editor.summaryTimer && !editor.summaryTextView.string, @"Opt-out stops polling and discards late summaries");
-			[p refreshRobotsGlobalSettingsFromServer];
+			[p refreshAccountSettingsFromServer];
 			verify(Response(200, @{ @"username": @"a", @"is_using_ai": @YES }));
 			[editor generateSummary:nil];
 			generate(Response(200, @{}));
@@ -370,11 +374,34 @@ source = <<~OBJC
 			[editor.summaryTimer fire];
 			poll(Response(200, @{ @"latest": @{ @"summary": @"ready" } }));
 			NSCAssert([editor.summaryTextView.string isEqual:@"ready"] && !editor.summaryTimer, @"Keep normal summary generation working");
-			[p refreshRobotsGlobalSettingsFromServer];
+			[p refreshAccountSettingsFromServer];
 			tokens[@"a"] = @"signed-in-again";
 			verify(Response(200, @{ @"username": @"a", @"token": @"stale" }));
 			NSCAssert([tokens[@"a"] isEqual:@"signed-in-again"], @"A late background refresh cannot undo a new sign-in");
-			NSLog(@"AI preference checks passed.");
+			// Cross-posting shares the foreground verification without needing an AI change.
+			[p refreshAccountSettingsFromServer];
+			NSInteger before_reset = changes;
+			verify(Response(200, @{ @"username": @"a", @"is_crossposting_reset": @YES }));
+			NSCAssert([resets[@"a"] boolValue] && !resets[@"b"] && changes == before_reset + 1, @"Show the alert for the affected account");
+			NSInteger before_return = verify_count;
+			[app applicationDidBecomeActive:nil];
+			NSCAssert(verify_count == before_return + 1, @"Recheck immediately when returning from the browser");
+			verify(Response(503, nil));
+			NSCAssert([resets[@"a"] boolValue], @"A failed check must not clear the reset alert");
+			active = b;
+			[app applicationDidBecomeActive:nil];
+			NSCAssert(verify_count == before_return + 1 && ![RFSettings boolForKey:kIsCrosspostingReset], @"A reset does not follow the user to another account");
+			active = a;
+			[app applicationDidBecomeActive:nil];
+			verify(Response(200, @{ @"username": @"a" }));
+			NSCAssert(![resets[@"a"] boolValue] && changes == before_reset + 2, @"A successful verification without the flag clears the alert");
+			[app applicationDidBecomeActive:nil];
+			NSCAssert(verify_count == before_return + 2, @"Resume normal refresh intervals after reauthorization");
+			resets[@"a"] = @YES;
+			[app applicationDidBecomeActive:nil];
+			verify(Response(200, @{ @"username": @"a", @"is_crossposting_reset": @NO }));
+			NSCAssert(![resets[@"a"] boolValue], @"An explicit false also clears the alert");
+			NSLog(@"AI preference and cross-posting checks passed.");
 		}
 		return 0;
 	}
