@@ -5,6 +5,31 @@
 		<description>Most recent changes with links to updates.</description>
 		<language>en</language>
 		<item>
+			<title>Version 4.3.6</title>
+			<description><![CDATA[
+				<style>
+					ul {
+						margin-left: 0px; padding-left: 20px;
+					}
+					li {
+						padding: 2px;
+					}
+				</style>
+				<p>Changes in this version:</p>
+					<li>Added a notice in the timeline when cross-posting services need to be reauthorized.</li>
+					<li>Added support for editing Markdown notes from other apps. Changes are reflected in Micro.blog.</li>
+					<li>Improved saving notes as Markdown files on your Mac. Files are updated more quickly and removed when deleting a note.</li>
+					<li>Fixed signing back in when your session has expired.</li>
+					<li>Fixed syncing AI preferences across devices and the web.</li>
+					<li>Fixed a problem attaching the wrong video to a blog post and better handle failed uploads.</li>
+				<ul>
+				</ul>
+			]]></description>
+			<pubDate>Tue, 15 Dec 2026 11:00:00 -0500</pubDate>
+			<enclosure url="https://s3.amazonaws.com/micro.blog/mac/Micro.blog_4.3.6.zip" sparkle:shortVersionString="4.3.6" sparkle:version="272" length="18496835" type="application/octet-stream" />
+			<sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+		</item>
+		<item>
 			<title>Version 4.3.5</title>
 			<description><![CDATA[
 				<style>
