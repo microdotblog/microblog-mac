@@ -657,7 +657,11 @@ CA
             </items>
             <point key="canvasLocation" x="107" y="-25"/>
         </menu>
-        <customObject id="CPI-xk-PdH" customClass="SUUpdater"/>
+        <customObject id="CPI-xk-PdH" customClass="SUUpdater">
+            <connections>
+                <outlet property="delegate" destination="Voe-Tx-rLC" id="adf-HC-h8J"/>
+            </connections>
+        </customObject>
     </objects>
     <resources>
         <image name="arrow.clockwise" catalog="system" width="14" height="16"/>

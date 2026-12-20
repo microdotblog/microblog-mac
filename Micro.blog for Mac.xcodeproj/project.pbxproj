@@ -188,6 +188,7 @@
 		4B88CFA92BBCB6AE0091BB19 /* MBOutlineHeaderBox.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B88CFA82BBCB6AE0091BB19 /* MBOutlineHeaderBox.m */; };
 		4B88CFAF2BBD92950091BB19 /* Logs.xib in Resources */ = {isa = PBXBuildFile; fileRef = 4B88CFAD2BBD92950091BB19 /* Logs.xib */; };
 		4B88CFB22BBD92DA0091BB19 /* MBLogsController.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B88CFB12BBD92DA0091BB19 /* MBLogsController.m */; };
+		05CE17D22BBD92DA0091BB19 /* MBPostStatusView.m in Sources */ = {isa = PBXBuildFile; fileRef = 05CE17D12BBD92DA0091BB19 /* MBPostStatusView.m */; };
 		4B88CFB52BBD95360091BB19 /* MBLogCell.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B88CFB42BBD95360091BB19 /* MBLogCell.m */; };
 		4B88CFB82BBD954A0091BB19 /* LogCell.xib in Resources */ = {isa = PBXBuildFile; fileRef = 4B88CFB62BBD954A0091BB19 /* LogCell.xib */; };
 		4B88CFBB2BBD9D3B0091BB19 /* MBLog.m in Sources */ = {isa = PBXBuildFile; fileRef = 4B88CFBA2BBD9D3B0091BB19 /* MBLog.m */; };
@@ -638,7 +639,9 @@
 		4B88CFA82BBCB6AE0091BB19 /* MBOutlineHeaderBox.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MBOutlineHeaderBox.m; path = Source/MBOutlineHeaderBox.m; sourceTree = "<group>"; };
 		4B88CFAE2BBD92950091BB19 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Resources/Base.lproj/Logs.xib; sourceTree = "<group>"; };
 		4B88CFB02BBD92DA0091BB19 /* MBLogsController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MBLogsController.h; path = Source/MBLogsController.h; sourceTree = "<group>"; };
+		05CE17D02BBD92DA0091BB19 /* MBPostStatusView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MBPostStatusView.h; path = Source/MBPostStatusView.h; sourceTree = "<group>"; };
 		4B88CFB12BBD92DA0091BB19 /* MBLogsController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MBLogsController.m; path = Source/MBLogsController.m; sourceTree = "<group>"; };
+		05CE17D12BBD92DA0091BB19 /* MBPostStatusView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MBPostStatusView.m; path = Source/MBPostStatusView.m; sourceTree = "<group>"; };
 		4B88CFB32BBD95360091BB19 /* MBLogCell.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MBLogCell.h; path = Source/MBLogCell.h; sourceTree = "<group>"; };
 		4B88CFB42BBD95360091BB19 /* MBLogCell.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MBLogCell.m; path = Source/MBLogCell.m; sourceTree = "<group>"; };
 		4B88CFB72BBD954A0091BB19 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Resources/Base.lproj/LogCell.xib; sourceTree = "<group>"; };
@@ -1351,7 +1354,9 @@
 				4B001CE62B27AE2000BBF456 /* MBNotesKeyController.h */,
 				4B001CE72B27AE2000BBF456 /* MBNotesKeyController.m */,
 				4B88CFB02BBD92DA0091BB19 /* MBLogsController.h */,
+				05CE17D02BBD92DA0091BB19 /* MBPostStatusView.h */,
 				4B88CFB12BBD92DA0091BB19 /* MBLogsController.m */,
+				05CE17D12BBD92DA0091BB19 /* MBPostStatusView.m */,
 				4B88CFB32BBD95360091BB19 /* MBLogCell.h */,
 				4B88CFB42BBD95360091BB19 /* MBLogCell.m */,
 				4B88CFB92BBD9D3B0091BB19 /* MBLog.h */,
@@ -1713,6 +1718,7 @@
 				4BF7E50A2834374F00500C59 /* RFRepliesController.m in Sources */,
 				4B390B372A4C8BE400CAACCD /* MBUnacceptableToolbarItem.m in Sources */,
 				4B88CFB22BBD92DA0091BB19 /* MBLogsController.m in Sources */,
+				05CE17D22BBD92DA0091BB19 /* MBPostStatusView.m in Sources */,
 				4B8FBDED1F867B1F00906C86 /* UUString.m in Sources */,
 				4B5714CE224BD01D001F8E4F /* HTMLParser.m in Sources */,
 				4B2CAB171F90667300D9B10E /* charsets.c in Sources */,
