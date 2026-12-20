@@ -8,6 +8,8 @@
 
 #import "RFAppDelegate.h"
 
+#import <Sparkle/Sparkle.h>
+
 #import "RFTimelineController.h"
 #import "RFWelcomeController.h"
 #import "RFPreferencesController.h"
@@ -56,7 +58,7 @@
 #import "MBRobotsModel.h"
 #import "NSMenuItem+RSCore.h"
 
-@interface RFAppDelegate ()
+@interface RFAppDelegate () <SUUpdaterDelegate>
 
 @property (assign, nonatomic) BOOL hasPerformedDeferredLaunchSetup;
 @property (assign, nonatomic) BOOL hasPerformedDeferredAccountSetup;
@@ -87,6 +89,20 @@
 	self.prefsController = [[RFPreferencesController alloc] init];
 
 	[self showTimelineOrWelcome];
+}
+
+- (BOOL) updaterShouldPromptForPermissionToCheckForUpdates:(SUUpdater *)updater
+{
+	// Sparkle calls this only if there's no saved choice. Keep its second-launch timing.
+	if ([[NSUserDefaults standardUserDefaults] boolForKey:@"SUHasLaunchedBefore"]) {
+		NSString* message = @"Should Micro.blog automatically check for updates? You can always check for updates manually from the Micro.blog menu.";
+		[NSAlert rf_showTwoButtonAlert:@"Check for updates automatically?" message:message okButton:@"Check Automatically" cancelButton:@"Don’t Check" completionHandler:^(NSModalResponse response) {
+			if (response == NSAlertFirstButtonReturn || response == NSAlertSecondButtonReturn) {
+				updater.automaticallyChecksForUpdates = (response == NSAlertFirstButtonReturn);
+			}
+		}];
+	}
+	return NO;
 }
 
 - (void) applicationDidBecomeActive:(NSNotification *)notification
