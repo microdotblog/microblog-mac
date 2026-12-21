@@ -221,7 +221,7 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 	if (!_backButton) {
 		NSString* label = @"Back to Latest Post";
 		NSImageSymbolConfiguration* config = [NSImageSymbolConfiguration configurationWithPointSize:17 weight:NSFontWeightMedium];
-		NSImage* arrow = [[NSImage imageWithSystemSymbolName:@"arrowtriangle.left.fill" accessibilityDescription:label] imageWithSymbolConfiguration:config];
+		NSImage* arrow = [[NSImage imageWithSystemSymbolName:@"chevron.backward.circle.fill" accessibilityDescription:label] imageWithSymbolConfiguration:config];
 		_backButton = [NSButton buttonWithImage:arrow target:nil action:NULL];
 		_backButton.bordered = NO;
 		_backButton.contentTintColor = [NSColor secondaryLabelColor];

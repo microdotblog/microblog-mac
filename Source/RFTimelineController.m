@@ -2210,7 +2210,10 @@ static BOOL const kReaderWindowEnabled = NO;
 	self.hasCompletedInitialHybridLoad = YES;
 	self.initialHybridWebView = nil;
 
-	[self setupTimer];
+	// Logs may have already scheduled a check while the timeline was loading.
+	if (!self.checkTimer.isValid) {
+		[self setupTimer];
+	}
 	[[NSNotificationCenter defaultCenter] postNotificationName:kInitialHybridLoadDidCompleteNotification object:self];
 }
 
