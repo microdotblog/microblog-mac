@@ -17,6 +17,7 @@ static NSString* const kAutosavedDraftPostIDKey = @"post_id";
 static NSString* const kReplyDidUpdateNotification = @"MBReplyDidUpdate";
 static NSString* const kRefreshTimelineNotification = @"RFRefreshTimeline";
 static NSString* const kCheckTimelineNotification = @"RFCheckTimeline";
+static NSString* const kPostStatusDidUpdateNotification = @"MBPostStatusDidUpdate";
 static NSString* const kUpdatedBlogNotification = @"RFUpdatedBlog";
 static NSString* const kRemoveAttachedPhotoNotification = @"RFRemoveAttachedPhoto";
 static NSString* const kRemoveAttachedPhotoIndexPath = @"index_path";

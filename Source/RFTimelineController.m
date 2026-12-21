@@ -1327,8 +1327,25 @@ static BOOL const kReaderWindowEnabled = NO;
 	}
 
 	// always call to get publishing status, even if no new posts
+	RFAccount* account = self.selectedAccount;
 	RFClient* client = [[RFClient alloc] initWithPath:@"/posts/check"];
 	[client getWithQueryArguments:args completion:^(UUHttpResponse* response) {
+		NSInteger code = response.httpResponse.statusCode;
+		NSDictionary* status = nil;
+		if (code == 401 || code == 403) {
+			status = @{};
+		}
+		else if (code == 200 && !response.httpError && [response.parsedResponse isKindOfClass:[NSDictionary class]]) {
+			status = [response.parsedResponse objectForKey:@"status"];
+		}
+		if ([status isKindOfClass:[NSDictionary class]]) {
+			RFDispatchMainAsync(^{
+				if (account == self.selectedAccount && [account.username isEqualToString:[RFSettings stringForKey:kAccountUsername]]) {
+					[[NSNotificationCenter defaultCenter] postNotificationName:kPostStatusDidUpdateNotification object:self userInfo:status];
+				}
+			});
+		}
+
 		if ([response.parsedResponse isKindOfClass:[NSDictionary class]]) {
 			NSNumber* count = [response.parsedResponse objectForKey:@"count"];
 			NSNumber* check_seconds = [response.parsedResponse objectForKey:@"check_seconds"];
@@ -1376,11 +1393,10 @@ static BOOL const kReaderWindowEnabled = NO;
 				});
 			}
 
-			if (check_seconds && check_seconds.integerValue >= 1) { // sanity check value
-				self.checkSeconds = check_seconds;
-			}
-
 			RFDispatchMainAsync (^{
+				if ([check_seconds isKindOfClass:[NSNumber class]] && check_seconds.integerValue >= 1) {
+					self.checkSeconds = check_seconds;
+				}
 				[self setupTimer];
 			});
 		}
