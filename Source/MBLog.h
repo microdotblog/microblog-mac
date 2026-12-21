@@ -12,6 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface MBLog : NSObject
 
+@property (strong) NSNumber* logID;
 @property (strong) NSDate* date;
 @property (strong) NSString* message;
 

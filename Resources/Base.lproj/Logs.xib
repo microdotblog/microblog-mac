@@ -8,8 +8,11 @@
     <objects>
         <customObject id="-2" userLabel="File's Owner" customClass="MBLogsController">
             <connections>
+                <outlet property="clearErrorsButton" destination="hbj-dd-vMO" id="2cR-5I-fGs"/>
                 <outlet property="progressSpinner" destination="wj2-Be-OMo" id="VmO-8U-Ici"/>
+                <outlet property="searchField" destination="mAp-8P-dpN" id="pZB-WN-bdV"/>
                 <outlet property="segmentedControl" destination="FYh-xK-nsF" id="5vT-bW-8e2"/>
+                <outlet property="statusTopConstraint" destination="13Y-2n-cXu" id="Znq-t9-Oxt"/>
                 <outlet property="statusView" destination="Evc-sR-bqm" id="oY5-Yp-QeF"/>
                 <outlet property="tableView" destination="hMM-er-Nfc" id="2Kg-2Y-sJb"/>
                 <outlet property="window" destination="O0B-gE-ko6" id="Ep5-Zn-aO9"/>
@@ -105,12 +108,36 @@
                             </segments>
                         </segmentedCell>
                         <connections>
-                            <action selector="segmentChanged:" target="-2" id="335-Eh-Hp9"/>
+                            <action selector="filterLogs:" target="-2" id="335-Eh-Hp9"/>
                         </connections>
                     </segmentedControl>
+                    <button hidden="YES" toolTip="Clear all log and theme errors for this account" horizontalHuggingPriority="750" verticalHuggingPriority="750" horizontalCompressionResistancePriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="hbj-dd-vMO">
+                        <rect key="frame" x="135" y="467" width="83" height="20"/>
+                        <buttonCell key="cell" type="push" title="Clear Errors" bezelStyle="rounded" alignment="center" controlSize="small" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="mUB-qI-Mas">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="smallSystem"/>
+                        </buttonCell>
+                        <connections>
+                            <action selector="clearErrors:" target="-2" id="rpi-zk-kPN"/>
+                        </connections>
+                    </button>
                     <progressIndicator maxValue="100" displayedWhenStopped="NO" indeterminate="YES" controlSize="small" style="spinning" translatesAutoresizingMaskIntoConstraints="NO" id="wj2-Be-OMo">
-                        <rect key="frame" x="622" y="469" width="16" height="16"/>
+                        <rect key="frame" x="449" y="469" width="16" height="16"/>
                     </progressIndicator>
+                    <searchField focusRingType="none" horizontalHuggingPriority="48" verticalHuggingPriority="750" horizontalCompressionResistancePriority="48" textCompletion="NO" translatesAutoresizingMaskIntoConstraints="NO" id="mAp-8P-dpN">
+                        <rect key="frame" x="473" y="465" width="165" height="24"/>
+                        <constraints>
+                            <constraint firstAttribute="width" priority="49" constant="165" id="pz7-pC-04n"/>
+                        </constraints>
+                        <searchFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" borderStyle="bezel" usesSingleLineMode="YES" bezelStyle="round" id="UpV-QP-Dli">
+                            <font key="font" metaFont="system"/>
+                            <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                            <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                        </searchFieldCell>
+                        <connections>
+                            <action selector="filterLogs:" target="-2" id="v1j-qh-CUT"/>
+                        </connections>
+                    </searchField>
                 </subviews>
                 <constraints>
                     <constraint firstAttribute="bottom" secondItem="ZOJ-6B-qGv" secondAttribute="bottom" constant="-1" id="3p6-G4-pmg"/>
@@ -123,7 +150,12 @@
                     <constraint firstItem="Evc-sR-bqm" firstAttribute="leading" secondItem="XYM-ji-btJ" secondAttribute="leading" id="sDz-MU-KmA"/>
                     <constraint firstAttribute="trailing" secondItem="Evc-sR-bqm" secondAttribute="trailing" id="d45-Yw-twC"/>
                     <constraint firstItem="FYh-xK-nsF" firstAttribute="top" secondItem="Evc-sR-bqm" secondAttribute="bottom" constant="12" id="a3a-hz-Pha"/>
-                    <constraint firstAttribute="trailing" secondItem="wj2-Be-OMo" secondAttribute="trailing" constant="12" id="fNH-G2-9mL"/>
+                    <constraint firstItem="hbj-dd-vMO" firstAttribute="leading" secondItem="FYh-xK-nsF" secondAttribute="trailing" constant="10" id="lFf-ss-y8v"/>
+                    <constraint firstItem="hbj-dd-vMO" firstAttribute="centerY" secondItem="FYh-xK-nsF" secondAttribute="centerY" id="xhU-m9-uZA"/>
+                    <constraint firstItem="wj2-Be-OMo" firstAttribute="leading" relation="greaterThanOrEqual" secondItem="hbj-dd-vMO" secondAttribute="trailing" constant="8" id="34t-eD-sWu"/>
+                    <constraint firstItem="mAp-8P-dpN" firstAttribute="leading" secondItem="wj2-Be-OMo" secondAttribute="trailing" constant="8" id="ebl-Sb-lJD"/>
+                    <constraint firstItem="mAp-8P-dpN" firstAttribute="centerY" secondItem="FYh-xK-nsF" secondAttribute="centerY" id="Zv2-u0-iYJ"/>
+                    <constraint firstAttribute="trailing" secondItem="mAp-8P-dpN" secondAttribute="trailing" constant="12" id="fNH-G2-9mL"/>
                 </constraints>
             </view>
             <point key="canvasLocation" x="235" y="-48.5"/>

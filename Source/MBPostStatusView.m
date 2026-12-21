@@ -8,7 +8,7 @@
 
 static const CGFloat kHeaderHeight = 52;
 static const CGFloat kStepHeight = 23;
-static const CGFloat kStepSpacing = 4;
+static const CGFloat kStepSpacing = 9;
 static const NSInteger kMaxRows = 5;
 
 static NSColor* MBStatusTint(NSColor* color)
@@ -45,7 +45,19 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 	return field;
 }
 
+@class MBPostStatusStepView;
+
+@interface MBPostStatusView ()
+@property (strong, nonatomic) NSTextField* titleField;
+@property (strong, nonatomic) NSTextField* subtitleField;
+@property (strong, nonatomic) NSTextField* countField;
+@property (strong, nonatomic) NSButton* moreButton;
+@property (strong, nonatomic) NSArray* steps;
+@property (weak, nonatomic) MBPostStatusStepView* selectedStep;
+@end
+
 @interface MBPostStatusStepView : NSView
+@property (weak, nonatomic) MBPostStatusView* statusView;
 @property (strong, nonatomic) NSColor* tint;
 @property (strong, nonatomic) NSImageView* icon;
 @property (strong, nonatomic) NSTextField* nameField;
@@ -54,6 +66,7 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 @property (assign, nonatomic) BOOL isSource;
 @property (assign, nonatomic) BOOL isDone;
 @property (copy, nonatomic) NSString* name;
+@property (strong, nonatomic) NSURL* destinationURL;
 @end
 
 @implementation MBPostStatusStepView
@@ -64,6 +77,7 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 	if (self) {
 		NSString* service = node[@"service"];
 		NSString* state = node[@"state"];
+		self.identifier = service;
 		self.isSource = [service isEqual:@"blog"] || [service isEqual:@"feed"];
 		self.isDone = [state isEqual:@"done"];
 		self.name = node[@"name"];
@@ -73,6 +87,15 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 		[self setAccessibilityElement:YES];
 		[self setAccessibilityRole:NSAccessibilityGroupRole];
 		[self setAccessibilityLabel:self.toolTip];
+
+		NSURL* url = [node[@"url"] isKindOfClass:[NSString class]] ? [NSURL URLWithString:node[@"url"]] : nil;
+		NSString* scheme = url.scheme.lowercaseString;
+		if (url.host.length && ([scheme isEqual:@"https"] || [scheme isEqual:@"http"])) {
+			self.destinationURL = url;
+			self.toolTip = [self.toolTip stringByAppendingFormat:@"\nDouble-click to open %@", url.absoluteString];
+			[self setAccessibilityRole:NSAccessibilityLinkRole];
+			[self setAccessibilityURL:url];
+		}
 
 		NSImage* image = nil;
 		if ([service isEqual:@"blog"]) {
@@ -102,6 +125,36 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 		[self addSubview:self.mark];
 	}
 	return self;
+}
+
+- (NSView *) hitTest:(NSPoint)point
+{
+	// Treat the labels and icons as part of the card.
+	return [super hitTest:point] ? self : nil;
+}
+
+- (BOOL) acceptsFirstMouse:(NSEvent *)event
+{
+	return YES;
+}
+
+- (void) mouseDown:(NSEvent *)event
+{
+	self.statusView.selectedStep = self;
+}
+
+- (void) mouseUp:(NSEvent *)event
+{
+	NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+	if (event.clickCount == 2 && self.destinationURL && NSPointInRect(point, self.bounds)) {
+		[[NSWorkspace sharedWorkspace] openURL:self.destinationURL];
+	}
+}
+
+- (BOOL) accessibilityPerformPress
+{
+	self.statusView.selectedStep = self;
+	return !self.destinationURL || [[NSWorkspace sharedWorkspace] openURL:self.destinationURL];
 }
 
 - (void) layout
@@ -145,25 +198,18 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 
 - (void) drawRect:(NSRect)dirtyRect
 {
-	NSBezierPath* path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 0.5, 0.5) xRadius:7 yRadius:7];
+	BOOL selected = self.statusView.selectedStep == self;
+	CGFloat width = selected ? 2.0 : 1.0;
+	NSBezierPath* path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, width / 2, width / 2) xRadius:7 yRadius:7];
+	path.lineWidth = width;
 	[[NSColor controlBackgroundColor] setFill];
 	[path fill];
 	[[self.tint colorWithAlphaComponent:0.09] setFill];
 	[path fill];
-	[[self.tint colorWithAlphaComponent:0.38] setStroke];
+	[[self.tint colorWithAlphaComponent:selected ? 1.0 : 0.38] setStroke];
 	[path stroke];
 }
 
-@end
-
-@interface MBPostStatusView ()
-@property (strong, nonatomic) NSTextField* titleField;
-@property (strong, nonatomic) NSTextField* subtitleField;
-@property (strong, nonatomic) NSTextField* countField;
-@property (strong, nonatomic) NSButton* openButton;
-@property (strong, nonatomic) NSButton* moreButton;
-@property (strong, nonatomic) NSArray* steps;
-@property (strong, nonatomic) NSURL* statusURL;
 @end
 
 @implementation MBPostStatusView
@@ -204,11 +250,25 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 	return YES;
 }
 
+- (void) setSelectedStep:(MBPostStatusStepView *)step
+{
+	if (_selectedStep == step) {
+		return;
+	}
+	_selectedStep.accessibilitySelected = NO;
+	_selectedStep.needsDisplay = YES;
+	_selectedStep = step;
+	step.accessibilitySelected = YES;
+	step.needsDisplay = YES;
+}
+
 - (void) setStatus:(NSDictionary *)status
 {
 	if ([_status isEqual:status]) {
 		return;
 	}
+	NSString* selected_service = [_status[@"status_url"] isEqual:status[@"status_url"]] ? self.selectedStep.identifier : nil;
+	self.selectedStep = nil;
 	_status = [status copy];
 	self.subviews = @[];
 	self.steps = nil;
@@ -216,7 +276,7 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 	self.hidden = !status;
 	if (status) {
 		[self setupHeader];
-		[self setupSteps];
+		[self setupStepsSelectingService:selected_service];
 	}
 	[self invalidateIntrinsicContentSize];
 	self.needsLayout = YES;
@@ -241,23 +301,17 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 	self.countField = MBStatusLabel(count, 12, NSFontWeightSemibold);
 	self.countField.hidden = [self.status[@"total"] integerValue] == 0;
 	[self addSubview:self.countField];
-
-	self.statusURL = [NSURL URLWithString:self.status[@"status_url"] ?: @""];
-	self.openButton = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"arrow.up.right.square" accessibilityDescription:@"View post status on the web"] target:self action:@selector(openStatus:)];
-	self.openButton.bordered = NO;
-	self.openButton.toolTip = @"View post status on the web";
-	self.openButton.hidden = ![self.statusURL.scheme isEqual:@"https"] || ![self.statusURL.host isEqual:@"micro.blog"];
-	[self addSubview:self.openButton];
 }
 
 - (void) openStatus:(id)sender
 {
-	if (!self.openButton.hidden) {
-		[[NSWorkspace sharedWorkspace] openURL:self.statusURL];
+	NSURL* url = [NSURL URLWithString:self.status[@"status_url"] ?: @""];
+	if ([url.scheme isEqual:@"https"] && [url.host isEqual:@"micro.blog"]) {
+		[[NSWorkspace sharedWorkspace] openURL:url];
 	}
 }
 
-- (void) setupSteps
+- (void) setupStepsSelectingService:(NSString *)selectedService
 {
 	NSArray* nodes = self.status[@"nodes"];
 	NSMutableArray* steps = [NSMutableArray array];
@@ -271,8 +325,12 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 			break;
 		}
 		MBPostStatusStepView* step = [[MBPostStatusStepView alloc] initWithNode:node];
+		step.statusView = self;
 		[steps addObject:step];
 		[self addSubview:step];
+		if ([step.identifier isEqual:selectedService]) {
+			self.selectedStep = step;
+		}
 	}
 	self.steps = steps;
 }
@@ -299,10 +357,6 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 	CGFloat margin = compact ? 10 : 16;
 	CGFloat right = w - margin;
 	CGFloat count_y = compact ? 9 : 18;
-	self.openButton.frame = NSMakeRect(right - 19, count_y - 2, 19, 20);
-	if (!self.openButton.hidden) {
-		right -= 26;
-	}
 	CGFloat count_width = self.countField.hidden ? 0 : ceil(self.countField.intrinsicContentSize.width) + 6;
 	self.countField.frame = NSMakeRect(right - count_width + 2, count_y, count_width, 16);
 	CGFloat dots_width = compact ? 0 : [self.status[@"delivery_states"] count] * 9;

@@ -100,6 +100,7 @@ static NSString* RFPostNoteKey(void)
 
 @interface RFAllPostsController () <NSMenuDelegate>
 
+@property (strong, nonatomic) IBOutlet NSMenuItem* postActionsSeparator;
 @property (assign, nonatomic) BOOL isObservingWindowNotifications;
 @property (assign, nonatomic) NSInteger postsRequestID;
 @property (assign, nonatomic) BOOL isShowingScheduled;
@@ -818,6 +819,14 @@ static NSString* RFPostNoteKey(void)
 	[self copyLink:sender];
 }
 
+- (IBAction) showPostStatus:(NSMenuItem *)sender
+{
+	NSURL* url = sender.representedObject;
+	if (url) {
+		[[NSWorkspace sharedWorkspace] openURL:url];
+	}
+}
+
 - (IBAction) showConversation:(id)sender
 {
 	NSInteger row = self.tableView.clickedRow;
@@ -1264,53 +1273,67 @@ static NSString* RFPostNoteKey(void)
 	[self.tableView reloadData];
 }
 
-- (BOOL) canShowConversation
+- (RFPost *) publishedPostAtContextMenuRow
 {
 	NSInteger row = self.tableView.clickedRow;
 	if (row < 0) {
 		row = self.tableView.selectedRow;
 	}
-	if ((row < 0) || (row >= self.currentPosts.count)) {
-		return NO;
+	if (self.isShowingPages || row < 0 || row >= self.currentPosts.count) {
+		return nil;
 	}
 
-	RFPost* post = [self.currentPosts objectAtIndex:row];
-	BOOL is_published = (post.postedAt != nil) && ([post.postedAt compare:[NSDate date]] != NSOrderedDescending);
-	return !self.isShowingPages && !post.isDraft && is_published && (post.url.length > 0) && !self.isFindingConversation;
+	RFPost* post = self.currentPosts[row];
+	if (post.isDraft || !post.postedAt || [post.postedAt timeIntervalSinceNow] > 0 || ![post.url isKindOfClass:[NSString class]] || !post.url.length) {
+		return nil;
+	}
+	return post;
+}
+
+- (NSURL *) statusURLForPost:(RFPost *)post
+{
+	if (![post.postID isKindOfClass:[NSNumber class]] || post.postID.longLongValue <= 0) {
+		return nil;
+	}
+
+	// The status page accepts the blog hostname in place of its numeric site ID.
+	NSString* hostname = [NSURL URLWithString:post.url].host;
+	if (!hostname.length) {
+		return nil;
+	}
+	return [NSURL URLWithString:[NSString stringWithFormat:@"https://micro.blog/account/posts/%@/status/%@", hostname, post.postID]];
 }
 
 - (void) menuNeedsUpdate:(NSMenu *)menu
 {
-	NSMenuItem* conversation_item = nil;
+	RFPost* post = [self publishedPostAtContextMenuRow];
+	NSURL* status_url = [self statusURLForPost:post];
+	BOOL can_show_conversation = post && !self.isFindingConversation;
+	self.postActionsSeparator.hidden = !can_show_conversation && !status_url;
+
 	for (NSMenuItem* item in menu.itemArray) {
 		if (item.action == @selector(showConversation:)) {
-			conversation_item = item;
+			item.hidden = !can_show_conversation;
+			item.enabled = can_show_conversation;
+		}
+		else if (item.action == @selector(showPostStatus:)) {
+			item.representedObject = status_url;
+			item.hidden = (status_url == nil);
 		}
 		else if (item.action == @selector(convertToNote:)) {
 			item.hidden = ([self draftAtContextMenuRow] == nil);
 			item.enabled = ([self postToConvertToNote] != nil);
 		}
 	}
-
-	if (conversation_item) {
-		BOOL can_show = [self canShowConversation];
-		conversation_item.hidden = !can_show;
-		conversation_item.enabled = can_show;
-
-		NSInteger item_index = [menu indexOfItem:conversation_item];
-		if ((item_index >= 0) && ((item_index + 1) < menu.numberOfItems)) {
-			NSMenuItem* divider_item = [menu itemAtIndex:(item_index + 1)];
-			if ([divider_item isSeparatorItem]) {
-				divider_item.hidden = !can_show;
-			}
-		}
-	}
 }
 
 - (BOOL) validateMenuItem:(NSMenuItem *)item
 {
-	if (item.action == @selector(showConversation:)) {
-		return [self canShowConversation];
+	if (item.action == @selector(showPostStatus:)) {
+		return (item.representedObject != nil);
+	}
+	else if (item.action == @selector(showConversation:)) {
+		return [self publishedPostAtContextMenuRow] && !self.isFindingConversation;
 	}
 	else if (item.action == @selector(convertToNote:)) {
 		return ([self postToConvertToNote] != nil);
