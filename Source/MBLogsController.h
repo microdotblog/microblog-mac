@@ -10,6 +10,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class RFPost;
+
 @interface MBLogsController : NSWindowController
 
 @property (strong, nonatomic) IBOutlet NSTableView* tableView;
@@ -19,7 +21,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (strong, nonatomic) NSTimer* refreshTimer;
 
-- (void) refresh;
+- (void) refreshForPost:(nullable RFPost *)post;
 
 @end
 

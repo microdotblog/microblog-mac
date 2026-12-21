@@ -821,80 +821,35 @@ static NSString* RFPostNoteKey(void)
 
 - (IBAction) showPostStatus:(NSMenuItem *)sender
 {
-	NSURL* url = sender.representedObject;
-	if (url) {
-		[[NSWorkspace sharedWorkspace] openURL:url];
+	RFPost* post = sender.representedObject;
+	if (post) {
+		[[NSNotificationCenter defaultCenter] postNotificationName:kShowLogsNotification object:self userInfo:@{ kShowLogsPostKey: post }];
 	}
 }
 
 - (IBAction) showConversation:(id)sender
 {
-	NSInteger row = self.tableView.clickedRow;
-	if (row < 0) {
-		row = self.tableView.selectedRow;
-	}
-	if ((row < 0) || (row >= self.currentPosts.count)) {
-		return;
-	}
-
-	RFPost* post = [self.currentPosts objectAtIndex:row];
-	if (post.url.length == 0) {
+	RFPost* post = [self publishedPostAtContextMenuRow];
+	if (!post) {
 		return;
 	}
 
 	self.isFindingConversation = YES;
 	[self updateLoadingSidebarRow];
 
-	RFClient* client = [[RFClient alloc] initWithPath:@"/conversation.js"];
-	NSDictionary* args = @{
-		@"url": post.url,
-		@"format": @"jsonfeed"
-	};
-	[client getWithQueryArguments:args completion:^(UUHttpResponse* response) {
-		NSString* item_id = nil;
-		NSString* error_message = nil;
+	[post fetchTimelineItemIDWithCompletion:^(NSString* itemID, NSString* errorMessage) {
+		self.isFindingConversation = NO;
+		[self updateLoadingSidebarRow];
 
-		if (response.httpError) {
-			if (response.httpResponse.statusCode == 404) {
-				error_message = @"Micro.blog could not find a conversation for this post.";
-			}
-			else {
-				error_message = [response.httpError mb_networkMessageWithResponse:response.httpResponse];
-			}
+		if (self.view.window == nil) {
+			return;
 		}
-		else if ([response.parsedResponse isKindOfClass:[NSDictionary class]]) {
-			id home_url_value = [response.parsedResponse objectForKey:@"home_page_url"];
-			NSString* home_url_s = [home_url_value isKindOfClass:[NSString class]] ? home_url_value : nil;
-			NSURL* home_url = [NSURL URLWithString:home_url_s];
-			NSString* possible_id = home_url.lastPathComponent;
-			NSCharacterSet* non_digits = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789"] invertedSet];
-			BOOL is_microblog_url = [home_url.host.lowercaseString isEqualToString:@"micro.blog"];
-			BOOL has_valid_id = (possible_id.length > 0) && ([possible_id rangeOfCharacterFromSet:non_digits].location == NSNotFound) && (possible_id.integerValue > 0);
-			if (is_microblog_url && has_valid_id) {
-				item_id = possible_id;
-			}
-			else {
-				error_message = @"Micro.blog returned an invalid conversation URL for this post.";
-			}
+		else if (itemID.length > 0) {
+			[[NSNotificationCenter defaultCenter] postNotificationName:kShowConversationNotification object:self userInfo:@{ kShowConversationPostIDKey: itemID }];
 		}
 		else {
-			error_message = @"Micro.blog returned an unexpected response for this post.";
+			[NSAlert rf_showOneButtonAlert:@"Could Not Show Conversation" message:errorMessage button:@"OK" completionHandler:NULL];
 		}
-
-		RFDispatchMainAsync(^{
-			self.isFindingConversation = NO;
-			[self updateLoadingSidebarRow];
-
-			if (self.view.window == nil) {
-				return;
-			}
-			else if (item_id.length > 0) {
-				[[NSNotificationCenter defaultCenter] postNotificationName:kShowConversationNotification object:self userInfo:@{ kShowConversationPostIDKey: item_id }];
-			}
-			else {
-				[NSAlert rf_showOneButtonAlert:@"Could Not Show Conversation" message:error_message button:@"OK" completionHandler:NULL];
-			}
-		});
 	}];
 }
 
@@ -1290,26 +1245,12 @@ static NSString* RFPostNoteKey(void)
 	return post;
 }
 
-- (NSURL *) statusURLForPost:(RFPost *)post
-{
-	if (![post.postID isKindOfClass:[NSNumber class]] || post.postID.longLongValue <= 0) {
-		return nil;
-	}
-
-	// The status page accepts the blog hostname in place of its numeric site ID.
-	NSString* hostname = [NSURL URLWithString:post.url].host;
-	if (!hostname.length) {
-		return nil;
-	}
-	return [NSURL URLWithString:[NSString stringWithFormat:@"https://micro.blog/account/posts/%@/status/%@", hostname, post.postID]];
-}
-
 - (void) menuNeedsUpdate:(NSMenu *)menu
 {
 	RFPost* post = [self publishedPostAtContextMenuRow];
-	NSURL* status_url = [self statusURLForPost:post];
+	BOOL can_show_status = [post.postID isKindOfClass:[NSNumber class]] && post.postID.longLongValue > 0 && [NSURL URLWithString:post.url].host.length > 0;
 	BOOL can_show_conversation = post && !self.isFindingConversation;
-	self.postActionsSeparator.hidden = !can_show_conversation && !status_url;
+	self.postActionsSeparator.hidden = !can_show_conversation && !can_show_status;
 
 	for (NSMenuItem* item in menu.itemArray) {
 		if (item.action == @selector(showConversation:)) {
@@ -1317,8 +1258,8 @@ static NSString* RFPostNoteKey(void)
 			item.enabled = can_show_conversation;
 		}
 		else if (item.action == @selector(showPostStatus:)) {
-			item.representedObject = status_url;
-			item.hidden = (status_url == nil);
+			item.representedObject = can_show_status ? post : nil;
+			item.hidden = !can_show_status;
 		}
 		else if (item.action == @selector(convertToNote:)) {
 			item.hidden = ([self draftAtContextMenuRow] == nil);

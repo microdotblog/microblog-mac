@@ -187,6 +187,7 @@ static NSString* const kNotesKeyUpdatedNotification = @"MBNotesKeyUpdatedNotific
 static NSString* const kRefreshNotesNotification = @"MBRefreshNotesNotification";
 
 static NSString* const kShowLogsNotification = @"MBShowLogsNotification";
+static NSString* const kShowLogsPostKey = @"post";
 static NSString* const kDeleteSelectedPhotoNotification = @"MBDeleteSelectedPhotoNotification";
 
 static NSString* const kShowInfoNotification = @"MBShowInfoNotification";

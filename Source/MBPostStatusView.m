@@ -214,6 +214,23 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 
 @implementation MBPostStatusView
 
+@synthesize backButton = _backButton;
+
+- (NSButton *) backButton
+{
+	if (!_backButton) {
+		NSString* label = @"Back to Latest Post";
+		NSImageSymbolConfiguration* config = [NSImageSymbolConfiguration configurationWithPointSize:17 weight:NSFontWeightMedium];
+		NSImage* arrow = [[NSImage imageWithSystemSymbolName:@"arrowtriangle.left.fill" accessibilityDescription:label] imageWithSymbolConfiguration:config];
+		_backButton = [NSButton buttonWithImage:arrow target:nil action:NULL];
+		_backButton.bordered = NO;
+		_backButton.contentTintColor = [NSColor secondaryLabelColor];
+		_backButton.toolTip = label;
+		_backButton.hidden = YES;
+	}
+	return _backButton;
+}
+
 + (BOOL) isValidStatus:(NSDictionary *)status
 {
 	if (![status isKindOfClass:[NSDictionary class]] || ![status[@"nodes"] isKindOfClass:[NSArray class]] || [status[@"nodes"] count] < 2) {
@@ -270,7 +287,10 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 	NSString* selected_service = [_status[@"status_url"] isEqual:status[@"status_url"]] ? self.selectedStep.identifier : nil;
 	self.selectedStep = nil;
 	_status = [status copy];
-	self.subviews = @[];
+	self.subviews = @[self.backButton];
+	self.titleField = nil;
+	self.subtitleField = nil;
+	self.countField = nil;
 	self.steps = nil;
 	self.moreButton = nil;
 	self.hidden = !status;
@@ -281,6 +301,15 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 	[self invalidateIntrinsicContentSize];
 	self.needsLayout = YES;
 	self.needsDisplay = YES;
+}
+
+- (void) showMessage:(NSString *)message
+{
+	self.status = nil;
+	self.titleField = MBStatusLabel(message, 13, NSFontWeightRegular);
+	[self addSubview:self.titleField];
+	self.hidden = NO;
+	[self invalidateIntrinsicContentSize];
 }
 
 - (void) setupHeader
@@ -338,7 +367,7 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 - (NSSize) intrinsicContentSize
 {
 	if (!self.status) {
-		return NSMakeSize(NSViewNoIntrinsicMetric, 0);
+		return NSMakeSize(NSViewNoIntrinsicMetric, self.titleField ? kHeaderHeight : 0);
 	}
 	NSInteger rows = self.steps.count - 2 + (self.moreButton ? 1 : 0);
 	CGFloat graph_height = MAX(48, rows * (kStepHeight + kStepSpacing) - kStepSpacing);
@@ -348,7 +377,7 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 - (void) layout
 {
 	[super layout];
-	if (!self.status) {
+	if (!self.titleField) {
 		return;
 	}
 
@@ -356,13 +385,23 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 	BOOL compact = w < 480;
 	CGFloat margin = compact ? 10 : 16;
 	CGFloat right = w - margin;
+	CGFloat left = margin;
+	if (!self.backButton.hidden) {
+		self.backButton.frame = NSMakeRect(margin - 6, (kHeaderHeight - 30) / 2, 30, 30);
+		left += 32;
+	}
+	if (!self.status) {
+		self.titleField.frame = NSMakeRect(left - 2, (kHeaderHeight - 18) / 2, right - left, 18);
+		return;
+	}
+
 	CGFloat count_y = compact ? 9 : 18;
 	CGFloat count_width = self.countField.hidden ? 0 : ceil(self.countField.intrinsicContentSize.width) + 6;
 	self.countField.frame = NSMakeRect(right - count_width + 2, count_y, count_width, 16);
 	CGFloat dots_width = compact ? 0 : [self.status[@"delivery_states"] count] * 9;
-	CGFloat text_width = NSMinX(self.countField.frame) - dots_width - margin - 16;
-	self.titleField.frame = NSMakeRect(margin - 2, 8, text_width, 18);
-	self.subtitleField.frame = NSMakeRect(margin - 2, 28, compact ? w - 2 * margin : text_width, 16);
+	CGFloat text_width = NSMinX(self.countField.frame) - dots_width - left - 16;
+	self.titleField.frame = NSMakeRect(left - 2, 8, text_width, 18);
+	self.subtitleField.frame = NSMakeRect(left - 2, 28, compact ? right - left : text_width, 16);
 
 	CGFloat mid_y = floor((NSHeight(self.bounds) + kHeaderHeight) / 2);
 	CGFloat gap = floor(MAX(18, MIN(w * 0.07, (w - 400) * 0.2)));
@@ -385,14 +424,17 @@ static NSTextField* MBStatusLabel(NSString* text, CGFloat size, NSFontWeight wei
 
 - (void) drawRect:(NSRect)dirtyRect
 {
-	if (!self.status) {
+	if (!self.titleField) {
 		return;
 	}
 	[[NSColor controlBackgroundColor] setFill];
 	NSRectFill(self.bounds);
 	[[NSColor separatorColor] setFill];
-	NSRectFill(NSMakeRect(0, kHeaderHeight - 1, NSWidth(self.bounds), 1));
 	NSRectFill(NSMakeRect(0, NSHeight(self.bounds) - 1, NSWidth(self.bounds), 1));
+	if (!self.status) {
+		return;
+	}
+	NSRectFill(NSMakeRect(0, kHeaderHeight - 1, NSWidth(self.bounds), 1));
 
 	if (NSWidth(self.bounds) >= 480) {
 		NSArray* states = self.status[@"delivery_states"];

@@ -790,7 +790,7 @@
 
 - (IBAction) showLogs:(id)sender
 {
-	[self showLogs];
+	[self showLogsForPost:nil];
 }
 
 - (IBAction) showInfo:(id)sender
@@ -838,7 +838,7 @@
 
 - (void) showLogsNotification:(NSNotification *)notification
 {
-	[self showLogs];
+	[self showLogsForPost:notification.userInfo[kShowLogsPostKey]];
 }
 
 - (void) showInfoNotification:(NSNotification *)notification
@@ -1168,16 +1168,13 @@
 	[self.allTagsController showWindow:nil];
 }
 
-- (void) showLogs
+- (void) showLogsForPost:(RFPost *)post
 {
 	if (self.logsController == nil) {
 		self.logsController = [[MBLogsController alloc] init];
-		[self.logsController showWindow:nil];
 	}
-	else {
-		[self.logsController showWindow:nil];
-		[self.logsController refresh];
-	}
+	[self.logsController showWindow:nil];
+	[self.logsController refreshForPost:post];
 }
 
 - (void) showInfoWithURL:(NSString *)url text:(NSString *)text isAI:(BOOL)isAI

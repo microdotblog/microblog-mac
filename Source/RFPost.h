@@ -29,6 +29,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSString *) displaySummary;
 - (BOOL) isPage;
 
+- (void) fetchTimelineItemIDWithCompletion:(void (^)(NSString* _Nullable itemID, NSString* _Nullable errorMessage))handler;
+
 @end
 
 NS_ASSUME_NONNULL_END

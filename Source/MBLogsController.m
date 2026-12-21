@@ -12,6 +12,7 @@
 #import "MBLogCell.h"
 #import "MBPostStatusView.h"
 #import "RFClient.h"
+#import "RFPost.h"
 #import "RFSettings.h"
 #import "RFMacros.h"
 #import "RFConstants.h"
@@ -21,6 +22,13 @@
 @property (strong, nonatomic) IBOutlet MBPostStatusView* statusView;
 @property (strong, nonatomic) IBOutlet NSLayoutConstraint* statusTopConstraint;
 @property (strong, nonatomic) IBOutlet NSButton* clearErrorsButton;
+
+@property (copy, nonatomic) NSDictionary* latestPostStatus;
+@property (strong, nonatomic) RFPost* selectedPost;
+@property (copy, nonatomic) NSString* timelineItemID;
+@property (assign, nonatomic) NSUInteger postStatusRequestID;
+@property (assign, nonatomic) BOOL isFetchingPostStatus;
+
 @property (strong, nonatomic) NSArray* logs; // MBLog
 @property (strong, nonatomic) NSArray* cachedLogs;
 @property (strong, nonatomic) NSArray* cachedErrors;
@@ -46,9 +54,10 @@
 	[super windowDidLoad];
 
 	self.window.contentView.clipsToBounds = YES;
+	self.statusView.backButton.target = self;
+	self.statusView.backButton.action = @selector(showLatestPost:);
 	[self setupTable];
 	[self setupNotifications];
-	[self refresh];
 }
 
 - (void) setupTable
@@ -62,6 +71,9 @@
 	self.refreshTimer = [NSTimer scheduledTimerWithTimeInterval:3.0 repeats:YES block:^(NSTimer* timer) {
 		if (self.window.occlusionState & NSWindowOcclusionStateVisible) {
 			[self fetchLogs];
+			if (![self isShowingLatestPost] && [self.statusView.status[@"polling"] boolValue]) {
+				[self fetchSelectedPostStatus];
+			}
 		}
 	}];
 }
@@ -74,17 +86,18 @@
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(accountDidChange:) name:kSignOutNotification object:nil];
 }
 
-- (void) refresh
+- (void) refreshForPost:(RFPost *)post
 {
 	[self setupTimer];
 	[self fetchLogs];
-	// Request the initial status here. The timeline follows check_seconds after that.
+	[self selectPost:post];
 	[self requestPostStatus];
 }
 
 - (void) accountDidChange:(NSNotification *)notification
 {
-	[self updatePostStatus:nil];
+	self.latestPostStatus = nil;
+	[self selectPost:nil];
 	self.searchField.stringValue = @"";
 	[self invalidateLogRequest];
 	[self clearLogs];
@@ -108,24 +121,121 @@
 	}
 }
 
+- (BOOL) isShowingLatestPost
+{
+	return !self.selectedPost || [self.selectedPost.postID isEqual:self.latestPostStatus[@"id"]];
+}
+
+- (void) invalidatePostStatusRequest
+{
+	self.postStatusRequestID++;
+	self.isFetchingPostStatus = NO;
+}
+
+- (void) selectPost:(RFPost *)post
+{
+	[self invalidatePostStatusRequest];
+	self.selectedPost = post;
+	self.timelineItemID = nil;
+	BOOL latest = [self isShowingLatestPost];
+	self.statusView.backButton.hidden = latest;
+	if (latest) {
+		[self updatePostStatus:self.latestPostStatus];
+	}
+	else {
+		[self.statusView showMessage:@"Loading post status…"];
+		[self fetchSelectedPostStatus];
+	}
+}
+
+- (void) showLatestPost:(id)sender
+{
+	[self selectPost:nil];
+	[self requestPostStatus];
+}
+
+- (void) fetchSelectedPostStatus
+{
+	if (self.isFetchingPostStatus || !self.selectedPost || ![RFSettings stringForKey:kAccountUsername].length) {
+		return;
+	}
+
+	self.isFetchingPostStatus = YES;
+	if (self.timelineItemID.length) {
+		[self fetchStatusForTimelineItem];
+		return;
+	}
+
+	// Resolve the post URL once per selection. Polls reuse the timeline item ID.
+	NSUInteger request_id = self.postStatusRequestID;
+	[self.selectedPost fetchTimelineItemIDWithCompletion:^(NSString* itemID, NSString* errorMessage) {
+		if (request_id != self.postStatusRequestID) {
+			return;
+		}
+		if (!itemID.length) {
+			self.isFetchingPostStatus = NO;
+			[self.statusView showMessage:@"Status unavailable for this post."];
+			return;
+		}
+		self.timelineItemID = itemID;
+		[self fetchStatusForTimelineItem];
+	}];
+}
+
+- (void) fetchStatusForTimelineItem
+{
+	NSUInteger request_id = self.postStatusRequestID;
+	RFClient* client = [[RFClient alloc] initWithFormat:@"/posts/%@/status", self.timelineItemID];
+	[client getWithCompletion:^(UUHttpResponse* response) {
+		RFDispatchMainAsync(^{
+			if (request_id != self.postStatusRequestID) {
+				return;
+			}
+			self.isFetchingPostStatus = NO;
+
+			// The endpoint takes a timeline item ID but returns the Micropub page ID.
+			NSDictionary* status = response.parsedResponse;
+			if (!response.httpError && [MBPostStatusView isValidStatus:status] && [self.selectedPost.postID isEqual:status[@"id"]]) {
+				[self updatePostStatus:status];
+			}
+			else {
+				[self.statusView showMessage:@"Status unavailable for this post."];
+			}
+		});
+	}];
+}
+
 - (void) postStatusDidUpdate:(NSNotification *)notification
 {
 	NSDictionary* status = notification.userInfo;
-	if (status.count == 0 || [MBPostStatusView isValidStatus:status]) {
-		[self updatePostStatus:status.count ? status : nil];
+	if (status.count && ![MBPostStatusView isValidStatus:status]) {
+		return;
+	}
+
+	// Keep /posts/check current for the back button without replacing a selected post.
+	self.latestPostStatus = status.count ? status : nil;
+	BOOL latest = [self isShowingLatestPost];
+	if (self.statusView.backButton.hidden != latest) {
+		self.statusView.backButton.hidden = latest;
+		self.statusView.needsLayout = YES;
+	}
+	if (latest) {
+		[self invalidatePostStatusRequest];
+		[self updatePostStatus:self.latestPostStatus];
 	}
 }
 
 - (void) updatePostStatus:(NSDictionary *)status
 {
 	BOOL reveal = status && !self.statusView.status && self.window.isVisible && ![NSWorkspace sharedWorkspace].accessibilityDisplayShouldReduceMotion;
+	CGFloat previous_height = self.statusView.intrinsicContentSize.height;
 	self.statusView.status = status;
 	if (!status) {
 		self.statusTopConstraint.constant = 0;
 	}
 	else if (reveal) {
-		// Start the full-size pane above the window so the cards slide in with the table.
-		self.statusTopConstraint.constant = -self.statusView.intrinsicContentSize.height;
+		// Slide the cards in from the current header height without jumping the table.
+		self.statusTopConstraint.constant = previous_height - self.statusView.intrinsicContentSize.height;
 		[self.window.contentView layoutSubtreeIfNeeded];
 
 		[NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
@@ -304,6 +414,7 @@
 - (void) windowWillClose:(NSNotification *)notification
 {
 	[self.refreshTimer invalidate];
+	[self selectPost:nil];
 	if (self.isClearingErrors) {
 		// A pending clear may finish while the window is closed.
 		[self clearLogs];

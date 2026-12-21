@@ -8,6 +8,9 @@
 
 #import "RFPost.h"
 
+#import "RFClient.h"
+#import "RFMacros.h"
+#import "NSError+Extras.h"
 #import "NSString+Extras.h"
 #import "MMMarkdown.h"
 #import "UUDate.h"
@@ -69,6 +72,51 @@
 - (BOOL) isPage
 {
 	return [self.channel isEqualToString:@"pages"];
+}
+
+- (void) fetchTimelineItemIDWithCompletion:(void (^)(NSString* itemID, NSString* errorMessage))handler
+{
+	RFClient* client = [[RFClient alloc] initWithPath:@"/conversation.js"];
+	NSDictionary* args = @{
+		@"url": self.url,
+		@"format": @"jsonfeed"
+	};
+	[client getWithQueryArguments:args completion:^(UUHttpResponse* response) {
+		NSString* item_id = nil;
+		NSString* error_message = nil;
+
+		if (response.httpError) {
+			if (response.httpResponse.statusCode == 404) {
+				error_message = @"Micro.blog could not find a conversation for this post.";
+			}
+			else {
+				error_message = [response.httpError mb_networkMessageWithResponse:response.httpResponse];
+			}
+		}
+		else if ([response.parsedResponse isKindOfClass:[NSDictionary class]]) {
+			id home_url_value = [response.parsedResponse objectForKey:@"home_page_url"];
+			NSString* home_url_s = [home_url_value isKindOfClass:[NSString class]] ? home_url_value : nil;
+			NSURL* home_url = home_url_s.length ? [NSURL URLWithString:home_url_s] : nil;
+			NSString* possible_id = home_url.lastPathComponent;
+			NSCharacterSet* non_digits = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789"] invertedSet];
+			BOOL is_microblog_url = [home_url.host.lowercaseString isEqualToString:@"micro.blog"];
+			BOOL has_valid_id = (possible_id.length > 0) && (possible_id.length <= 19) &&
+				![possible_id hasPrefix:@"0"] && ([possible_id rangeOfCharacterFromSet:non_digits].location == NSNotFound);
+			if (is_microblog_url && has_valid_id) {
+				item_id = possible_id;
+			}
+			else {
+				error_message = @"Micro.blog returned an invalid conversation URL for this post.";
+			}
+		}
+		else {
+			error_message = @"Micro.blog returned an unexpected response for this post.";
+		}
+
+		RFDispatchMainAsync(^{
+			handler(item_id, error_message);
+		});
+	}];
 }
 
 @end
