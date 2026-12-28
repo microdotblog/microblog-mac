@@ -19,6 +19,7 @@
 #import "MBBookCoverView.h"
 #import "MBNotesDatabase.h"
 #import "MBNotesFolder.h"
+#import "RFAppDelegate.h"
 #import "RFClient.h"
 #import "RFSettings.h"
 #import "RFConstants.h"
@@ -694,7 +695,6 @@ static NSString* const kNotesSettingsType = @"Setting";
 			__block NSString* found_key = nil;
 			
 			[op setRecordFetchedBlock:^(CKRecord* record) {
-				NSLog(@"iCloud: Got Record: %@", record);
 				found_key = [record objectForKey:@"notesKey"];
 			}];
 
@@ -714,33 +714,86 @@ static NSString* const kNotesSettingsType = @"Setting";
 	}];
 }
 
+- (NSString *) normalizedCloudKey:(NSString *)value
+{
+	if (![value isKindOfClass:NSString.class]) {
+		return nil;
+	}
+
+	NSString* trimmed = [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+	NSString* key = [MBNote cleanKey:trimmed.lowercaseString];
+	NSCharacterSet* invalid = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"] invertedSet];
+	if (key.length != 64 || [key rangeOfCharacterFromSet:invalid].location != NSNotFound) {
+		return nil;
+	}
+	return key;
+}
+
 - (void) saveKeyToCloud
 {
-	if ((self.secretKey == nil) || ![[NSUserDefaults standardUserDefaults] boolForKey:kSaveKeyToCloudPrefKey]) {
+	NSString* key = [self normalizedCloudKey:self.secretKey];
+	if (!key || ![[NSUserDefaults standardUserDefaults] boolForKey:kSaveKeyToCloudPrefKey]) {
 		return;
 	}
-	
+
 	CKContainer* container = [CKContainer containerWithIdentifier:kNotesCloudContainer];
-
 	[container accountStatusWithCompletionHandler:^(CKAccountStatus status, NSError* error) {
-		if (status != CKAccountStatusAvailable) {
-			NSLog(@"iCloud: User not signed in to iCloud.");
+		if (!error && status == CKAccountStatusAvailable) {
+			[self checkForCloudKey:key database:container.privateCloudDatabase cursor:nil];
 		}
-		else {
-			CKDatabase* db = [container privateCloudDatabase];
-			CKRecord* record = [[CKRecord alloc] initWithRecordType:kNotesSettingsType];
+	}];
+}
 
-			NSString* s = [@"mkey" stringByAppendingString:self.secretKey];
-			[record setObject:s forKey:@"notesKey"];
-			
-			[db saveRecord:record completionHandler:^(CKRecord* record, NSError* error) {
-				if (error) {
-					NSLog(@"iCloud: Error saving record: %@", error);
-				}
-				else {
-					NSLog(@"iCloud: Saved secret key to the cloud.");
-				}
-			}];
+- (void) checkForCloudKey:(NSString *)key database:(CKDatabase *)database cursor:(CKQueryCursor *)cursor
+{
+	// Older clients created a new Setting with a random ID on every save.
+	CKQueryOperation* operation;
+	if (cursor) {
+		operation = [[CKQueryOperation alloc] initWithCursor:cursor];
+	}
+	else {
+		CKQuery* query = [[CKQuery alloc] initWithRecordType:kNotesSettingsType predicate:[NSPredicate predicateWithValue:YES]];
+		operation = [[CKQueryOperation alloc] initWithQuery:query];
+	}
+	operation.desiredKeys = @[@"notesKey"];
+	__block BOOL found = NO;
+	__block BOOL incomplete = NO;
+	operation.recordMatchedBlock = ^(CKRecordID* recordID, CKRecord* record, NSError* error) {
+		if (error) {
+			incomplete = YES;
+		}
+		else if (!found && [[self normalizedCloudKey:record[@"notesKey"]] isEqualToString:key]) {
+			found = YES;
+		}
+	};
+	operation.queryCompletionBlock = ^(CKQueryCursor* nextCursor, NSError* error) {
+		if (found || incomplete || error) {
+			return;
+		}
+		if (nextCursor) {
+			[self checkForCloudKey:key database:database cursor:nextCursor];
+			return;
+		}
+		RFDispatchMainAsync(^{
+			if ([[NSUserDefaults standardUserDefaults] boolForKey:kSaveKeyToCloudPrefKey] && [[self normalizedCloudKey:self.secretKey] isEqualToString:key]) {
+				[self saveMissingCloudKey:key database:database];
+			}
+		});
+	};
+	[database addOperation:operation];
+}
+
+- (void) saveMissingCloudKey:(NSString *)key database:(CKDatabase *)database
+{
+	// Concurrent first saves on different Macs should target the same record.
+	NSData* digest = [MBNotesDatabase digestForText:[@"Micro.blog Notes:" stringByAppendingString:key]];
+	NSUUID* identifier = [[NSUUID alloc] initWithUUIDBytes:digest.bytes];
+	CKRecordID* record_id = [[CKRecordID alloc] initWithRecordName:identifier.UUIDString];
+	CKRecord* record = [[CKRecord alloc] initWithRecordType:kNotesSettingsType recordID:record_id];
+	record[@"notesKey"] = [@"mkey" stringByAppendingString:key];
+	[database saveRecord:record completionHandler:^(CKRecord* saved, NSError* error) {
+		if (error && !([error.domain isEqualToString:CKErrorDomain] && error.code == CKErrorServerRecordChanged)) {
+			NSLog(@"iCloud: Error saving Notes key (%@ %ld).", error.domain, (long)error.code);
 		}
 	}];
 }
@@ -1329,27 +1382,7 @@ static NSString* const kNotesSettingsType = @"Setting";
 	NSInteger row = self.tableView.selectedRow;
 	if (row >= 0 && row < self.currentNotes.count) {
 		MBNote* n = [self.currentNotes objectAtIndex:row];
-		NSString* body = n.text ?: @"";
-		NSString* title = @"";
-
-		if (body.length > 0) {
-			NSUInteger line_end, contents_end;
-			[body getLineStart:NULL end:&line_end contentsEnd:&contents_end forRange:NSMakeRange(0, 0)];
-			NSString* first_line = [body substringToIndex:contents_end];
-			NSRegularExpression* heading = [NSRegularExpression regularExpressionWithPattern:@"^#{1,6}[\\t ]+(.+?)(?:[\\t ]+#+)?[\\t ]*$" options:0 error:NULL];
-			NSTextCheckingResult* match = [heading firstMatchInString:first_line options:0 range:NSMakeRange(0, first_line.length)];
-			if (match) {
-				title = [[first_line substringWithRange:[match rangeAtIndex:1]] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-				if (title.length > 0) {
-					body = [body substringFromIndex:line_end];
-				}
-			}
-		}
-
-		NSRange start = [body rangeOfCharacterFromSet:[[NSCharacterSet whitespaceAndNewlineCharacterSet] invertedSet]];
-		body = (start.location == NSNotFound) ? @"" : [body substringFromIndex:start.location];
-		NSURL* url = [NSURL URLWithString:[NSString stringWithFormat:@"microblog://post?text=%@&title=%@", [body rf_urlEncoded], [title rf_urlEncoded]]];
-		[[NSWorkspace sharedWorkspace] openURL:url];
+		[(RFAppDelegate *)NSApp.delegate showPostWithMarkdown:n.text];
 	}
 }
 

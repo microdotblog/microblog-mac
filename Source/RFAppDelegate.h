@@ -54,6 +54,7 @@
 - (IBAction) newBookmark:(id)sender;
 - (IBAction) newNote:(id)sender;
 - (IBAction) dictateNote:(id)sender;
+- (void) showPostWithMarkdown:(NSString *)markdown;
 - (void) showPostController:(RFPostController *)controller;
 
 @end

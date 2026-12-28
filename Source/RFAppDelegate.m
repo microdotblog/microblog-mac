@@ -60,6 +60,7 @@
 
 @interface RFAppDelegate () <SUUpdaterDelegate>
 
+@property (strong, nonatomic) NSMutableArray* pendingMarkdown;
 @property (assign, nonatomic) BOOL hasPerformedDeferredLaunchSetup;
 @property (assign, nonatomic) BOOL hasPerformedDeferredAccountSetup;
 @property (assign, nonatomic) BOOL hasCompletedInitialActivation;
@@ -89,6 +90,10 @@
 	self.prefsController = [[RFPreferencesController alloc] init];
 
 	[self showTimelineOrWelcome];
+	for (NSString* markdown in self.pendingMarkdown) {
+		[self showPostWithMarkdown:markdown];
+	}
+	self.pendingMarkdown = nil;
 }
 
 - (BOOL) updaterShouldPromptForPermissionToCheckForUpdates:(SUUpdater *)updater
@@ -141,7 +146,7 @@
 	NSMutableArray* other_urls = [NSMutableArray array];
 	for (NSURL* url in urls) {
 		if (url.isFileURL) {
-			[self openBlogArchiveAtPath:url.path];
+			[self openDocumentAtPath:url.path];
 		}
 		else {
 			[other_urls addObject:url];
@@ -196,14 +201,14 @@
 
 - (BOOL) application:(NSApplication *)sender openFile:(NSString *)path
 {
-	return [self openBlogArchiveAtPath:path];
+	return [self openDocumentAtPath:path];
 }
 
 - (void) application:(NSApplication *)sender openFiles:(NSArray<NSString *> *)filenames
 {
 	BOOL handled = NO;
 	for (NSString* path in filenames) {
-		if ([self openBlogArchiveAtPath:path]) {
+		if ([self openDocumentAtPath:path]) {
 			handled = YES;
 			break;
 		}
@@ -212,9 +217,20 @@
 	[sender replyToOpenOrPrint:handled ? NSApplicationDelegateReplySuccess : NSApplicationDelegateReplyFailure];
 }
 
-- (BOOL) openBlogArchiveAtPath:(NSString *)path
+- (BOOL) openDocumentAtPath:(NSString *)path
 {
 	NSString* extension = path.pathExtension.lowercaseString;
+	if ([extension isEqualToString:@"md"] || [extension isEqualToString:@"markdown"]) {
+		NSError* error = nil;
+		NSString* markdown = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:&error];
+		if (!markdown) {
+			[NSApp presentError:error];
+			return NO;
+		}
+		[self showPostWithMarkdown:markdown];
+		return YES;
+	}
+
 	if (![extension isEqualToString:@"bar"] && ![extension isEqualToString:@"zip"]) {
 		return NO;
 	}
@@ -1134,6 +1150,34 @@
 	RFPostWindowController* window_controller = [[RFPostWindowController alloc] initWithPostController:controller];
 	[window_controller showWindow:nil];
 	[self.postWindows addObject:window_controller];
+}
+
+- (void) showPostWithMarkdown:(NSString *)markdown
+{
+	// Dock drops can arrive before applicationDidFinishLaunching: builds the window list.
+	if (!self.postWindows) {
+		if (!self.pendingMarkdown) {
+			self.pendingMarkdown = [NSMutableArray array];
+		}
+		[self.pendingMarkdown addObject:markdown];
+		return;
+	}
+
+	NSString* body = markdown;
+	NSString* title = @"";
+	NSUInteger line_end, contents_end;
+	[body getLineStart:NULL end:&line_end contentsEnd:&contents_end forRange:NSMakeRange(0, 0)];
+	NSRegularExpression* heading = [NSRegularExpression regularExpressionWithPattern:@"^#{1,6}[\\t ]+(.+?)(?:[\\t ]+#+)?[\\t ]*$" options:0 error:NULL];
+	NSTextCheckingResult* match = [heading firstMatchInString:body options:0 range:NSMakeRange(0, contents_end)];
+	if (match) {
+		title = [[body substringWithRange:[match rangeAtIndex:1]] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+		if (title.length) {
+			body = [body substringFromIndex:line_end];
+			NSRange start = [body rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet.invertedSet];
+			body = start.location == NSNotFound ? @"" : [body substringFromIndex:start.location];
+		}
+	}
+	[self showPostWithText:body title:title];
 }
 
 - (void) showPostWithText:(NSString *)text
