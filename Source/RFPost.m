@@ -47,11 +47,20 @@
 	return self;
 }
 
+- (NSString *) displayHTML
+{
+	NSString* text = self.text ?: @"";
+	return [MMMarkdown HTMLStringWithMarkdown:text error:NULL] ?: text;
+}
+
 - (NSString *) displaySummary
 {
+	return [RFPost displaySummaryForHTML:[self displayHTML]];
+}
+
++ (NSString *) displaySummaryForHTML:(NSString *)html
+{
 	NSString* s = @"";
-	NSError* error = nil;
-	NSString* html = [MMMarkdown HTMLStringWithMarkdown:self.text error:&error];
 	if (html.length > 0) {
 		s = [html rf_stripHTML];
 		

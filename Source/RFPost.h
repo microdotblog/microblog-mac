@@ -26,6 +26,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (id) initFromProperties:(NSDictionary *)props;
 
+- (NSString *) displayHTML;
++ (NSString *) displaySummaryForHTML:(NSString *)html;
 - (NSString *) displaySummary;
 - (BOOL) isPage;
 

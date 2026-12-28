@@ -77,19 +77,16 @@ static NSString* const kPhotoCellIdentifier = @"PhotoCell";
 
 	self.titleField.stringValue = post.title;
 
+	NSString* html = [post displayHTML];
+	NSString* summary = [RFPost displaySummaryForHTML:html];
 	if (search.length > 0) {
-		NSAttributedString* attr_s = [self attributeStringForPost:post search:search];
-		self.textField.attributedStringValue = attr_s;
+		self.textField.attributedStringValue = [self attributeStringForSummary:summary search:search];
+	}
+	else if ([summary hasPrefix:@"@"]) {
+		self.textField.attributedStringValue = [self attributeStringForReply:summary];
 	}
 	else {
-		NSString* s = [post displaySummary];
-		if ((s.length > 0) && [s hasPrefix:@"@"]) {
-			NSAttributedString* attr_s = [self attributeStringForReply:post];
-			self.textField.attributedStringValue = attr_s;
-		}
-		else {
-			self.textField.stringValue = s;
-		}
+		self.textField.stringValue = summary;
 	}
 	
 	NSString* date_s = [NSDateFormatter localizedStringFromDate:post.postedAt dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle];
@@ -125,15 +122,20 @@ static NSString* const kPhotoCellIdentifier = @"PhotoCell";
 	}
 	
 	NSMutableArray* new_photos = [NSMutableArray array];
-	if (!skipPhotos) {
+	if (!skipPhotos && html.length > 0) {
 		NSError* error = nil;
-		HTMLParser* p = [[HTMLParser alloc] initWithString:post.text error:&error];
+		// HTMLNode borrows its underlying nodes from the parser.
+		__attribute__((objc_precise_lifetime)) HTMLParser* p = [[HTMLParser alloc] initWithString:html error:&error];
 		if (error == nil) {
 			HTMLNode* body = [p body];
 			NSArray* img_tags = [body findChildTags:@"img"];
 			for (HTMLNode* img_tag in img_tags) {
+				NSString* image_url = [img_tag getAttributeNamed:@"src"];
+				if (image_url.length == 0) {
+					continue;
+				}
 				RFPhoto* photo = [[RFPhoto alloc] init];
-				photo.publishedURL = [img_tag getAttributeNamed:@"src"];
+				photo.publishedURL = image_url;
 				[new_photos addObject:photo];
 			}
 
@@ -202,14 +204,12 @@ static NSString* const kPhotoCellIdentifier = @"PhotoCell";
 	
 	// redo search highlight
 	if (self.search.length > 0) {
-		NSAttributedString* attr_s = [self attributeStringForPost:self.post search:self.search];
-		self.textField.attributedStringValue = attr_s;
+		self.textField.attributedStringValue = [self attributeStringForSummary:self.textField.stringValue search:self.search];
 	}
 }
 
-- (NSAttributedString *) attributeStringForPost:(RFPost *)post search:(NSString *)search
+- (NSAttributedString *) attributeStringForSummary:(NSString *)s search:(NSString *)search
 {
-	NSString* s = [post displaySummary];
 	NSMutableAttributedString* attr_s = [[NSMutableAttributedString alloc] initWithString:s];
 
 	// make a slightly lighter version of system find highlight color
@@ -233,9 +233,8 @@ static NSString* const kPhotoCellIdentifier = @"PhotoCell";
 	return attr_s;
 }
 
-- (NSAttributedString *) attributeStringForReply:(RFPost *)post
+- (NSAttributedString *) attributeStringForReply:(NSString *)s
 {
-	NSString* s = [post displaySummary];
 	NSMutableAttributedString* attr_s = [[NSMutableAttributedString alloc] initWithString:s];
 	
 	// look for a leading @username and color it gray
@@ -263,6 +262,7 @@ static NSString* const kPhotoCellIdentifier = @"PhotoCell";
 - (NSCollectionViewItem *) collectionView:(NSCollectionView *)collectionView itemForRepresentedObjectAtIndexPath:(NSIndexPath *)indexPath
 {
 	RFPhotoCell* item = (RFPhotoCell *)[collectionView makeItemWithIdentifier:kPhotoCellIdentifier forIndexPath:indexPath];
+	item.thumbnailImageView.imageScaling = NSImageScaleProportionallyUpOrDown;
 	
 	if (indexPath.item < self.photos.count) {
 		RFPhoto* photo = [self.photos objectAtIndex:indexPath.item];
