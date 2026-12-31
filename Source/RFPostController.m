@@ -1878,34 +1878,22 @@ static const CGFloat kPhotoLibraryTrayHeight = 155;
 	NSArray* array = dictionary[@"array"];
 	self.activeReplacementString = dictionary[@"string"];
 
-	if (!array.count)
-	{
-		if (self.activeReplacementString.length > 3)
-		{
-			NSString* cleanUserName = self.activeReplacementString;
-			if ([cleanUserName uuStartsWithSubstring:@"@"])
-			{
-				cleanUserName = [cleanUserName substringFromIndex:1];
-			}
-							   
-			NSString* path = [NSString stringWithFormat:@"/users/search?q=%@", cleanUserName];
-			RFClient* client = [[RFClient alloc] initWithPath:path];
-			[client getWithQueryArguments:nil completion:^(UUHttpResponse* response) {
-				if (response.parsedResponse && [response.parsedResponse isKindOfClass:[NSArray class]]) {
-					NSMutableArray* matchingUsernames = [NSMutableArray array];
-					NSArray* array = response.parsedResponse;
-					for (NSDictionary* userDictionary in array) {
-						NSString* userName = userDictionary[@"username"];
-						[matchingUsernames addObject:userName];
+	if (array.count == 0 && self.activeReplacementString.length > 3) {
+		NSString* mention = self.activeReplacementString;
+		NSString* username = [mention hasPrefix:@"@"] ? [mention substringFromIndex:1] : mention;
+		RFClient* client = [[RFClient alloc] initWithPath:@"/users/search"];
+		[client getWithQueryArguments:@{ @"q": username } completion:^(UUHttpResponse* response) {
+			NSArray* users = response.parsedResponse;
+			if ([users isKindOfClass:[NSArray class]] && users.count > 0) {
+				NSArray* matches = [users valueForKey:@"username"];
+				dispatch_async(dispatch_get_main_queue(), ^{
+					if ([self.activeReplacementString isEqualToString:mention]) {
+						NSDictionary* info = @{ @"string": mention, @"array": matches };
+						[[NSNotificationCenter defaultCenter] postNotificationName:kFoundUserAutoCompleteNotification object:self.textView userInfo:@{ kFoundUserAutoCompleteInfoKey: info }];
 					}
-										
-					NSDictionary* dictionary = @{ @"string" : self.activeReplacementString, @"array" : matchingUsernames };
-					dispatch_async(dispatch_get_main_queue(), ^{
-						[[NSNotificationCenter defaultCenter] postNotificationName:kFoundUserAutoCompleteNotification object:self.textView userInfo:@{ kFoundUserAutoCompleteInfoKey: dictionary }];
-					});
-				}
-			}];
-		}
+				});
+			}
+		}];
 	}
 
 	@synchronized(self.autoCompleteData)

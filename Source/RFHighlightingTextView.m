@@ -23,41 +23,35 @@
 
 	if (replacementString.length == 1) {
 		dispatch_async(dispatch_get_main_queue(), ^{
-			[self findAutocomplete:affectedCharRange newString:replacementString];
+			[self findAutocomplete];
 		});
 	}
 
 	return YES;
 }
 
+- (NSRange) rangeForUserCompletion
+{
+	// AppKit's default word range stops at dots, slashes, and the second @.
+	NSRange selection = self.selectedRange;
+	if (selection.length || selection.location > self.string.length) {
+		return NSMakeRange(NSNotFound, 0);
+	}
+
+	NSRange prefix = NSMakeRange(0, selection.location);
+	NSRange mention = [self.string rangeOfString:@"(?<![a-zA-Z0-9_])@[a-zA-Z0-9_@./-]+\\z" options:NSRegularExpressionSearch range:prefix];
+	if (mention.location == NSNotFound) {
+		return mention;
+	}
+	return NSMakeRange(mention.location + 1, mention.length - 1);
+}
+
 - (void) insertCompletion:(NSString *)word forPartialWordRange:(NSRange)charRange movement:(NSInteger)movement isFinal:(BOOL)isFinal
 {
 	if (isFinal && (movement == NSTextMovementReturn)) {
-		NSRange fullRange = charRange;
-		if ([word containsString:@"@"]) {
-			// if it's a Mastodon-style username, adjust the range if we're inside the domain already
-			NSString* text = self.string;
-			
-			NSUInteger replaceEnd = NSMaxRange(charRange);
-			NSRange uptoRange = NSMakeRange(0, charRange.location - 1);
-			NSRange atRange = [text rangeOfString:@"@" options:NSBackwardsSearch range:uptoRange];
-			if (atRange.location != NSNotFound) {
-				// if char before first "@" is alpha-numeric, continue with offset adjustment
-				if (charRange.location > 2) {
-					unichar prev_char = [text characterAtIndex:charRange.location - 2];
-					if ([[NSCharacterSet alphanumericCharacterSet] characterIsMember:prev_char]) {
-						fullRange = NSMakeRange(atRange.location + 1, replaceEnd - atRange.location + 1);
-					}
-				}
-			}
-		}
-
-		// tell post controller to reset current auto-complete list
 		[[NSNotificationCenter defaultCenter] postNotificationName:kResetUserAutoCompleteNotification object:self];
-		
-		// insert the full username
 		NSString* s = [NSString stringWithFormat:@"%@ ", word];
-		[super insertCompletion:s forPartialWordRange:fullRange movement:movement isFinal:isFinal];
+		[super insertCompletion:s forPartialWordRange:charRange movement:movement isFinal:isFinal];
 	}
 }
 
@@ -284,66 +278,25 @@
 	return YES;
 }
 
-- (void) findAutocomplete:(NSRange)range newString:(NSString*)incomingString
+- (void) findAutocomplete
 {
-	// if we are in the midst of an edit that involves "marked" text, don't do anything. This
-	// avoids interfering with the state of the text and causing multi-keystroke edits such
-	// as accent-modified character input to fail.
-	if (self.markedRange.length > 0) {
+	if (self.hasMarkedText || self.isIgnoringAutocomplete) {
 		return;
-	}
-	
-	// avoid problems interfering with invalid ranges
-	if (self.isIgnoringAutocomplete) {
-		return;
-	}
-	
-	NSMutableString* username = [NSMutableString string];
-	
-	// work backwards from current point
-	BOOL is_found = NO;
-	NSString* s = self.string;
-	for (NSInteger i = range.location; i >= 0; i--) {
-		if (s.length > i) {
-			unichar c = [s characterAtIndex:i];
-			unichar prev_c = '\0';
-			if (i > 0) {
-				prev_c = [s characterAtIndex:i - 1];
-			}
-			
-			NSString* new_s = [NSString stringWithFormat:@"%C", c];
-			[username insertString:new_s atIndex:0];
-			
-			if (c == ' ') {
-				break;
-			}
-			else if (c == '@') {
-				if (!isalnum (prev_c)) { // make sure we're not in an email address
-					is_found = YES;
-					break;
-				}
-			}
-		}
-	}
-	
-	if (is_found && (username.length > 0)) {
-		[username appendString:incomingString];
-		
-		[RFAutoCompleteCache findAutoCompleteFor:username completion:^(NSArray * _Nonnull results) {
-			dispatch_async(dispatch_get_main_queue(), ^{
-				NSDictionary* dictionary = @{ @"string" : username, @"array" : results };
-				[[NSNotificationCenter defaultCenter] postNotificationName:kFoundUserAutoCompleteNotification object:self userInfo:@{ kFoundUserAutoCompleteInfoKey: dictionary }];
-			});
-		}];
-	}
-	else
-	{
-		dispatch_async(dispatch_get_main_queue(), ^{
-		   NSDictionary* dictionary = @{ @"string" : @"", @"array" : @[] };
-			[[NSNotificationCenter defaultCenter] postNotificationName:kFoundUserAutoCompleteNotification object:self userInfo:@{ kFoundUserAutoCompleteInfoKey: dictionary }];
-		});
 	}
 
+	// This runs after the edit, so the range already includes the newly typed character.
+	NSRange range = self.rangeForUserCompletion;
+	if (range.location == NSNotFound) {
+		NSDictionary* info = @{ @"string": @"", @"array": @[] };
+		[[NSNotificationCenter defaultCenter] postNotificationName:kFoundUserAutoCompleteNotification object:self userInfo:@{ kFoundUserAutoCompleteInfoKey: info }];
+		return;
+	}
+
+	NSString* username = [self.string substringWithRange:range];
+	[RFAutoCompleteCache findAutoCompleteFor:username completion:^(NSArray* results) {
+		NSDictionary* info = @{ @"string": [@"@" stringByAppendingString:username], @"array": results };
+		[[NSNotificationCenter defaultCenter] postNotificationName:kFoundUserAutoCompleteNotification object:self userInfo:@{ kFoundUserAutoCompleteInfoKey: info }];
+	}];
 }
 
 @end

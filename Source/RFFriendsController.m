@@ -9,6 +9,7 @@
 #import "RFFriendsController.h"
 
 #import "RFConstants.h"
+#import "NSString+Extras.h"
 #import "NSAppearance+Extras.h"
 
 @implementation RFFriendsController
@@ -31,7 +32,7 @@
 		[self.webView setDrawsBackground:NO];
 	}
 
-	NSString* url = [NSString stringWithFormat:@"https://micro.blog/hybrid/users/discover/%@", self.username];
+	NSString* url = [NSString stringWithFormat:@"https://micro.blog/hybrid/users/discover/%@", [self.username mb_usernamePathComponent]];
 	NSURLRequest* request = [NSURLRequest requestWithURL:[NSURL URLWithString:url]];
 	[[self.webView mainFrame] loadRequest:request];
 }

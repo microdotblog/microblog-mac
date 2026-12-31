@@ -108,6 +108,24 @@ int main(int argc, const char* argv[])
 			NSCAssert([note_color isEqual:post_color], @"Share all syntax colors with the post editor");
 		}
 
+		for (NSString* name in @[@"alice", @"alice@social.example", @"shared.example/alice42", @"shared.example/u/alice-smith"]) {
+			NSString* prefix = @"Hello @";
+			NSString* partial = [name substringToIndex:name.length - 1];
+			post.string = [prefix stringByAppendingString:partial];
+			post.selectedRange = NSMakeRange(post.string.length, 0);
+			NSRange range = post.rangeForUserCompletion;
+			NSCAssert(NSEqualRanges(range, NSMakeRange(prefix.length, partial.length)), @"Complete the entire handle: %@", name);
+			[post insertCompletion:name forPartialWordRange:range movement:NSTextMovementReturn isFinal:YES];
+			NSString* expected = [NSString stringWithFormat:@"%@%@ ", prefix, name];
+			NSCAssert([post.string isEqualToString:expected], @"Keep one copy of the username: %@", post.string);
+			NSRange highlighted;
+			[post.textStorage attribute:NSForegroundColorAttributeName atIndex:prefix.length effectiveRange:&highlighted];
+			NSCAssert(NSEqualRanges(highlighted, NSMakeRange(prefix.length - 1, name.length + 1)), @"Highlight the full mention: %@", name);
+		}
+		post.string = @"alice@example.org";
+		post.selectedRange = NSMakeRange(post.string.length, 0);
+		NSCAssert(post.rangeForUserCompletion.location == NSNotFound, @"Do not complete email addresses");
+
 		NotesEditingDelegate* delegate = [NotesEditingDelegate new];
 		delegate.undoManager = [NSUndoManager new];
 		delegate.undoManager.groupsByEvent = NO;
@@ -129,6 +147,16 @@ int main(int argc, const char* argv[])
 		[delegate.undoManager endUndoGrouping];
 		[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
 		NSCAssert(autocomplete_requests == 0, @"Notes never invokes post username completion");
+		__block NSString* mention;
+		id completion_observer = [NSNotificationCenter.defaultCenter addObserverForName:kFoundUserAutoCompleteNotification object:post queue:nil usingBlock:^(NSNotification* notification) {
+			mention = notification.userInfo[kFoundUserAutoCompleteInfoKey][@"string"];
+		}];
+		post.string = @"Hello @shared.example/u/alic";
+		[post insertText:@"e" replacementRange:NSMakeRange(post.string.length, 0)];
+		[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+		[NSNotificationCenter.defaultCenter removeObserver:completion_observer];
+		NSCAssert([mention isEqualToString:@"@shared.example/u/alice"], @"Send the whole username to the post controller once per edit");
+
 
 		test_pasteboard = [NSPasteboard pasteboardWithUniqueName];
 		__block NSInteger attachments = 0;

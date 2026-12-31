@@ -43,6 +43,7 @@
 #import "RFMacros.h"
 #import "SAMKeychain.h"
 #import "RFConstants.h"
+#import "NSString+Extras.h"
 #import "RFSettings.h"
 #import "RFAccount.h"
 #import "RFPhoto.h"
@@ -170,7 +171,7 @@
 		[self showPhotoWithURL:photo_url altText:@"" allowCopy:NO];
 	}
 	else if ([url.host isEqualToString:@"user"]) {
-		[self showProfileWithUsername:param];
+		[self showProfileWithUsername:[NSString mb_trimmedPathForURL:url]];
 	}
 	else if ([url.host isEqualToString:@"conversation"]) {
 //		[self showConversationWithPostID:param];
@@ -394,7 +395,7 @@
 	}
 	username = [username stringByReplacingOccurrencesOfString:@"@" withString:@""];
 	
-	NSString* path = [NSString stringWithFormat:@"/users/following/%@", username];
+	NSString* path = [NSString stringWithFormat:@"/users/following/%@", [username mb_usernamePathComponent]];
 	RFClient* client = [[RFClient alloc] initWithPath:path];
 	[client getWithQueryArguments:nil completion:^(UUHttpResponse *response)
 	 {

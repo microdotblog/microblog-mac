@@ -12,6 +12,9 @@
 
 - (NSNumber *) rf_numberValue;
 - (NSString *) rf_urlEncoded;
++ (NSString *) mb_trimmedPathForURL:(NSURL *)url;
+- (NSString *) mb_usernamePathComponent;
+- (BOOL) mb_isAuthorUsername;
 - (NSString *) rf_stripHTML;
 - (NSString *) rf_stringEscapingQuotes;
 

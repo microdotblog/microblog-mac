@@ -31,6 +31,7 @@
 #import "RFRoundedImageView.h"
 #import "SAMKeychain.h"
 #import "RFConstants.h"
+#import "NSString+Extras.h"
 #import "RFSettings.h"
 #import "RFAccount.h"
 #import "RFMacros.h"
@@ -1794,7 +1795,7 @@ static BOOL const kReaderWindowEnabled = NO;
 - (void) checkUsername:(NSString *)username completion:(void (^)(BOOL exists))handler
 {
 	// get the JSON Feed for the user, will be 404 if no username exists
-	RFClient* client = [[RFClient alloc] initWithFormat:@"/posts/%@", username];
+	RFClient* client = [[RFClient alloc] initWithFormat:@"/posts/%@?count=0", [username mb_usernamePathComponent]];
 	[client getWithCompletion:^(UUHttpResponse* response) {
 		BOOL found_user = NO;
 		if (response.httpError == nil) {
@@ -1959,11 +1960,10 @@ static BOOL const kReaderWindowEnabled = NO;
 	BOOL found_microblog_url = NO;
 
 	NSString* hostname = [url host];
-	NSString* path = [url path];
 	if ([hostname isEqualToString:@"micro.blog"]) {
-		NSMutableArray* pieces = [[path componentsSeparatedByString:@"/"] mutableCopy];
-		[pieces removeObjectAtIndex:0];
-		if ([path containsString:@"/account/"]) {
+		NSString* path = [NSString mb_trimmedPathForURL:url];
+		NSArray* pieces = [path componentsSeparatedByString:@"/"];
+		if ([path hasPrefix:@"account/"]) {
 			// e.g. /account/logs
 			found_microblog_url = NO;
 		}
@@ -1989,18 +1989,14 @@ static BOOL const kReaderWindowEnabled = NO;
 			found_microblog_url = YES;
 			[self showDiscover:nil];
 		}
-		else if (pieces.count == 2) {
-			// e.g. /manton/12345
+		else if (path.length > 0 && (pieces.count == 1 || [path mb_isAuthorUsername])) {
 			found_microblog_url = YES;
-			[self showConversationWithPostID:[pieces lastObject]];
+			[self showProfileWithUsername:path];
 		}
-		else {
-			NSString* username = [path stringByReplacingOccurrencesOfString:@"/" withString:@""];
-			if (username.length > 0) {
-				// e.g. /manton
-				found_microblog_url = YES;
-				[self showProfileWithUsername:username];
-			}
+		else if ((pieces.count == 2 || [path.stringByDeletingLastPathComponent mb_isAuthorUsername]) &&
+				 [pieces.lastObject rangeOfString:@"^[0-9]+$" options:NSRegularExpressionSearch].location != NSNotFound) {
+			found_microblog_url = YES;
+			[self showConversationWithPostID:pieces.lastObject];
 		}
 	}
 

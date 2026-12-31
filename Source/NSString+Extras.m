@@ -24,6 +24,28 @@
 	return [self stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet alphanumericCharacterSet]];
 }
 
++ (NSString *) mb_trimmedPathForURL:(NSURL *)url
+{
+	NSString* path = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].path;
+	return [path stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]];
+}
+
+- (NSString *) mb_usernamePathComponent
+{
+	NSMutableCharacterSet* allowed = [[NSCharacterSet URLPathAllowedCharacterSet] mutableCopy];
+	[allowed removeCharactersInString:@"/"];
+	return [self stringByAddingPercentEncodingWithAllowedCharacters:allowed];
+}
+
+- (BOOL) mb_isAuthorUsername
+{
+	// A numeric path after the domain is a post ID, but /u/123 can be an author.
+	NSString* pattern = @"(?i)^(?:[a-z0-9_-]+\\.)+[a-z0-9_-]+/"
+		@"(?:(?:u|users?|authors?|people|members?|profiles?)/|(?![0-9]+$))"
+		@"[a-z0-9_-]+(?:\\.[a-z0-9_-]+)*$";
+	return [self rangeOfString:pattern options:NSRegularExpressionSearch].location != NSNotFound;
+}
+
 - (NSString *) rf_stripHTML
 {
 	NSRange r;

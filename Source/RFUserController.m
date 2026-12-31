@@ -9,6 +9,7 @@
 #import "RFUserController.h"
 
 #import "RFConstants.h"
+#import "NSString+Extras.h"
 #import "RFMacros.h"
 #import "RFClient.h"
 #import "NSAppearance+Extras.h"
@@ -66,7 +67,7 @@
 
 - (void) fetchUserInfo
 {
-    RFClient* client = [[RFClient alloc] initWithPath:[NSString stringWithFormat:@"/posts/%@?count=0", self.username]];
+	RFClient* client = [[RFClient alloc] initWithFormat:@"/posts/%@?count=0", [self.username mb_usernamePathComponent]];
     [client getWithQueryArguments:nil completion:^(UUHttpResponse *response) {
 		if (response.parsedResponse && [response.parsedResponse isKindOfClass:[NSDictionary class]]) {
             NSDictionary* userInfo = response.parsedResponse;
@@ -82,7 +83,7 @@
 
 - (void) loadUserPosts
 {
-	NSString* url = [NSString stringWithFormat:@"https://micro.blog/hybrid/posts/%@", self.username];
+	NSString* url = [NSString stringWithFormat:@"https://micro.blog/hybrid/posts/%@", [self.username mb_usernamePathComponent]];
 	NSURLRequest* request = [NSURLRequest requestWithURL:[NSURL URLWithString:url]];
 	[[self.webView mainFrame] loadRequest:request];
 }

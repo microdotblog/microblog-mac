@@ -10,6 +10,7 @@
 
 #import "RFClient.h"
 #import "RFConstants.h"
+#import "NSString+Extras.h"
 #import "RFMacros.h"
 
 @implementation RFGoToUserController
@@ -39,7 +40,7 @@
 	if (username.length > 0) {
 		[self.progressSpinner startAnimation:nil];
 
-		RFClient* client = [[RFClient alloc] initWithFormat:@"/posts/%@?count=0", username];
+		RFClient* client = [[RFClient alloc] initWithFormat:@"/posts/%@?count=0", [username mb_usernamePathComponent]];
 		NSDictionary* args = @{};
 		[client getWithQueryArguments:args completion:^(UUHttpResponse* response) {
 			RFDispatchMainAsync (^{
