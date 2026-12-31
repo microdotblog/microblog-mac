@@ -5,6 +5,29 @@
 		<description>Most recent changes with links to updates.</description>
 		<language>en</language>
 		<item>
+			<title>Version 4.4.1</title>
+			<description><![CDATA[
+				<style>
+					ul {
+						margin-left: 0px; padding-left: 20px;
+					}
+					li {
+						padding: 2px;
+					}
+				</style>
+				<p>Changes in this version:</p>
+				<ul>
+					<li>Added dragging Markdown files onto the Micro.blog Dock icon to start a new post.</li>
+					<li>Fixed photo thumbnails in the Posts list for Markdown images. Also fixed some thumbnails appearing too small.</li>
+					<li>Improved username autocomplete and support for usernames that include a path, such as example.com/author.</li>
+					<li>Fixed a bug that could save duplicate copies of your Notes secret key to iCloud.</li>
+				</ul>
+			]]></description>
+			<pubDate>Thu, 31 Dec 2026 10:25:00 -0600</pubDate>
+			<enclosure url="https://s3.amazonaws.com/micro.blog/mac/Micro.blog_4.4.1.zip" sparkle:shortVersionString="4.4.1" sparkle:version="275" length="18864150" type="application/octet-stream" />
+			<sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+		</item>
+		<item>
 			<title>Version 4.4</title>
 			<description><![CDATA[
 				<style>
